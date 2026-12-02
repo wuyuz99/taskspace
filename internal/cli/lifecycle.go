@@ -18,7 +18,7 @@ func (a *App) newOpenCmd() *cobra.Command {
 
 // Start and open share preparation so worktree and hook behavior stay identical.
 func (a *App) newLaunchCmd(open bool) *cobra.Command {
-	var noRuntime, root, fresh, interrupted bool
+	var noRuntime, root, fresh, interrupted, newTab bool
 
 	cmd := &cobra.Command{
 		Use:   "start TASK [REPO...] | --interrupted",
@@ -71,6 +71,11 @@ func (a *App) newLaunchCmd(open bool) *cobra.Command {
 				return nil
 			}
 			if open {
+				if newTab {
+					// Start has just brought the session up: no need to check it again.
+					a.printf("\n")
+					return a.openNewTab(ctx, res.Task.Name)
+				}
 				// Start has let go of the task: nobody holds one while attached.
 				a.printf("\nworkspace: %s\n", res.Task.Name)
 				a.printTaskContext(res.Task)
@@ -91,8 +96,13 @@ func (a *App) newLaunchCmd(open bool) *cobra.Command {
 			"explicitly to relaunch them. Windows it brings back resume their agents'\n" +
 			"conversations as start's do, unless --fresh.\n\n" +
 			"open takes over the terminal until you detach, so it needs a TTY. From a\n" +
-			"script, use `tspace start TASK` and read `tspace status TASK` instead."
+			"script, use `tspace start TASK` and read `tspace status TASK` instead.\n\n" +
+			"--new-tab needs no TTY, so a script or an agent can run it: open starts\n" +
+			"the task, then attaches in a new tab as `tspace attach TASK --new-tab`\n" +
+			"does. If the tab cannot be opened, the session is still up, and the\n" +
+			"error ends with the `tspace attach TASK` line to run in a terminal."
 		cmd.Args = cobra.ExactArgs(1)
+		cmd.Flags().BoolVar(&newTab, "new-tab", false, newTabUsage)
 	} else {
 		cmd.Flags().BoolVar(&root, "root", false, "start only the task-root window")
 		cmd.Flags().BoolVar(&noRuntime, "no-runtime", false,
@@ -218,7 +228,8 @@ func (a *App) newRestartCmd() *cobra.Command {
 }
 
 func (a *App) newAttachCmd() *cobra.Command {
-	return &cobra.Command{
+	var newTab bool
+	cmd := &cobra.Command{
 		Use:   "attach [TASK]",
 		Short: "Attach to the task's session",
 		Long: "attach prints the task's brief and handoff, then hands the terminal to the\n" +
@@ -226,12 +237,23 @@ func (a *App) newAttachCmd() *cobra.Command {
 			"client instead. Detach with the multiplexer's detach key (tmux: the\n" +
 			"prefix, then d; zellij: Ctrl-o, then d), which leaves everything running.\n\n" +
 			"The session must already be up (`tspace start TASK`), and attach needs a TTY.\n" +
-			"To look at a task without one, use `tspace status TASK`.",
+			"To look at a task without one, use `tspace status TASK`.\n\n" +
+			"--new-tab attaches in a new tab of the terminal set with `tspace config\n" +
+			"terminal` instead, and needs no TTY, so a script or an agent can run it.\n" +
+			"It does not wait for the tab: it returns once the terminal command has\n" +
+			"started (after at most 2 seconds for one that keeps running), and fails\n" +
+			"for one that fails at once. The tab gets its own client, so run inside a\n" +
+			"task's session it does not switch the current client. When no terminal\n" +
+			"is set or it fails, the error ends with the `tspace attach TASK` line\n" +
+			"to run in a terminal instead.",
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			t, err := a.loadTask(taskArg(args))
 			if err != nil {
 				return err
+			}
+			if newTab {
+				return a.attachInNewTab(cmd.Context(), t.Name)
 			}
 			// Label the hosting tab before handing the terminal over, so the tab
 			// is identifiable even after detaching.
@@ -240,6 +262,8 @@ func (a *App) newAttachCmd() *cobra.Command {
 			return attachFailed(a.Runtime.Attach(cmd.Context(), a.Runtime.SessionName(t.Name)), t.Name)
 		},
 	}
+	cmd.Flags().BoolVar(&newTab, "new-tab", false, newTabUsage)
+	return cmd
 }
 
 // windowArg is the window TASK [WINDOW | --root] names, for verb. The root

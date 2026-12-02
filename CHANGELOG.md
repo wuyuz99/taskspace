@@ -24,6 +24,12 @@ upgrade.
   each task is a herdr workspace and each window a tab, and an agent herdr
   sees as blocked or done shows as `bell` in `status`. See
   [multiplexers](docs/MULTIPLEXERS.md#herdr).
+- `tspace attach TASK --new-tab` and `tspace open TASK --new-tab` open a task
+  in a new tab of the terminal set with `config terminal`, as dash's `t` does
+  (#212). They don't wait for the tab, and run inside a task's session they
+  don't switch its client, so an agent can run them. When no tab can be
+  opened, the error ends with the `tspace attach TASK` line to run instead.
+  See [opening a task for the person](docs/CODING_AGENTS.md#open-a-task-for-the-person).
 
 ### Changed
 

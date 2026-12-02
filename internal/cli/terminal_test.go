@@ -1,13 +1,132 @@
 package cli
 
 import (
+	"errors"
+	"fmt"
 	"os"
+	osexec "os/exec"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/wuyuz99/taskspace/internal/fspath"
+	"github.com/wuyuz99/taskspace/internal/runtime/runtimetest"
 )
+
+// runningTask is a task whose session is up in the fake runtime.
+func (h *harness) runningTask(t *testing.T, name string) {
+	t.Helper()
+	if _, err := h.app.Store.Create(name); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.exec(t, h.app.newRepoCmd(), "add", name, h.repo); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.exec(t, h.app.newStartCmd(), name); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// setTerminal makes the test binary the terminal: it records what it was run
+// with in the returned file.
+func (h *harness) setTerminal(t *testing.T) string {
+	t.Helper()
+	out := fakeShell(t)
+	self, _ := os.Executable()
+	if err := h.exec(t, h.app.newConfigCmd(), "terminal", self); err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// attach --new-tab hands the session to a new tab, and returns without
+// attaching here, from inside a task's session as well.
+func TestAttachNewTab(t *testing.T) {
+	h := newHarness(t)
+	h.runningTask(t, "PAY-1")
+	out := h.setTerminal(t)
+	t.Setenv(envTask, "OTHER")
+	t.Setenv(envWindow, "_root")
+	h.out.Reset()
+	if err := h.exec(t, h.app.newAttachCmd(), "PAY-1", "--new-tab"); err != nil {
+		t.Fatal(err)
+	}
+	env := readShellEnv(t, out)
+	if !strings.HasSuffix(env["ARGS"], " attach PAY-1") {
+		t.Errorf("the terminal ran %q", env["ARGS"])
+	}
+	if env[envTask] != "" || env[envWindow] != "" {
+		t.Errorf("the tab inherited the caller's window: %q", env)
+	}
+	if !strings.Contains(h.out.String(), "opened PAY-1 in a new tab") {
+		t.Errorf("output: %q", h.out.String())
+	}
+	rt := h.fake()
+	if got := append(rt.Calls(runtimetest.OpAttach), rt.Calls(runtimetest.OpSelect)...); len(got) != 0 {
+		t.Errorf("the current client was moved: %v", got)
+	}
+}
+
+// Every way --new-tab can fail says how to attach by hand instead, except a
+// stopped session, which no tab could attach to.
+func TestAttachNewTabFailures(t *testing.T) {
+	h := newHarness(t)
+	h.runningTask(t, "PAY-1")
+	fallback := "tspace attach PAY-1"
+
+	err := h.exec(t, h.app.newAttachCmd(), "PAY-1", "--new-tab")
+	if !errors.Is(err, errNoTerminal) || !strings.Contains(err.Error(), fallback) || strings.Contains(err.Error(), "press enter") {
+		t.Errorf("without a terminal: %v", err)
+	}
+
+	h.setTerminal(t)
+	t.Setenv("TSPACE_TEST_SHELL_FAIL", "1")
+	if err := h.exec(t, h.app.newAttachCmd(), "PAY-1", "--new-tab"); err == nil || !strings.Contains(err.Error(), fallback) {
+		t.Errorf("failing terminal: %v", err)
+	}
+	t.Setenv("TSPACE_TEST_SHELL_FAIL", "")
+
+	busy := errors.New("server busy")
+	h.fake().Fail(runtimetest.OpHasSession, busy)
+	if err := h.exec(t, h.app.newAttachCmd(), "PAY-1", "--new-tab"); !errors.Is(err, busy) || !strings.Contains(err.Error(), fallback) {
+		t.Errorf("unreadable session: %v", err)
+	}
+	// A multiplexer that is not installed is not a stopped session: starting
+	// would fail as well.
+	missing := fmt.Errorf("exec tmux: %w", osexec.ErrNotFound)
+	h.fake().Fail(runtimetest.OpHasSession, missing)
+	if err := h.exec(t, h.app.newAttachCmd(), "PAY-1", "--new-tab"); !errors.Is(err, missing) || !strings.Contains(err.Error(), fallback) {
+		t.Errorf("no multiplexer: %v", err)
+	}
+	h.fake().Fail(runtimetest.OpHasSession, nil)
+
+	if _, err := h.app.Store.Create("STOPPED"); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.exec(t, h.app.newAttachCmd(), "STOPPED", "--new-tab"); err == nil || !strings.Contains(err.Error(), "tspace start STOPPED") {
+		t.Errorf("stopped session: %v", err)
+	}
+	if got := h.fake().Calls(runtimetest.OpAttach); len(got) != 0 {
+		t.Errorf("attached here: %v", got)
+	}
+}
+
+// open --new-tab starts the task, then opens it in a new tab, not here.
+func TestOpenNewTab(t *testing.T) {
+	h := newHarness(t)
+	h.startedTask(t, "PAY-1")
+	out := h.setTerminal(t)
+	if err := h.exec(t, h.app.newOpenCmd(), "PAY-1", "--new-tab"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasSuffix(readShellEnv(t, out)["ARGS"], " attach PAY-1") {
+		t.Error("no tab opened")
+	}
+	rt := h.fake()
+	if len(started(rt)) == 0 || len(rt.Calls(runtimetest.OpAttach)) != 0 {
+		t.Fatalf("calls: %v", rt.Calls())
+	}
+}
 
 func TestTerminalArgv(t *testing.T) {
 	cmd := []string{"/bin/tspace", "attach", "PAY-1"}
@@ -41,14 +160,10 @@ func TestTerminalRootInBothCommandForms(t *testing.T) {
 // error says how to set it.
 func TestOpenInNewTab(t *testing.T) {
 	h := newHarness(t)
-	if err := h.app.openInNewTab(t.Context(), "PAY-1"); err == nil || !strings.Contains(err.Error(), "tspace config terminal") || !strings.Contains(err.Error(), "press enter") {
+	if err := h.app.openInNewTab(t.Context(), "PAY-1"); !errors.Is(err, errNoTerminal) || !strings.Contains(err.Error(), "tspace config terminal") {
 		t.Fatalf("without a terminal = %v", err)
 	}
-	out := fakeShell(t) // the test binary records what it was run with
-	self, _ := os.Executable()
-	if err := h.exec(t, h.app.newConfigCmd(), "terminal", self); err != nil {
-		t.Fatal(err)
-	}
+	out := h.setTerminal(t)
 	if err := h.app.openInNewTab(t.Context(), "PAY-1"); err != nil {
 		t.Fatal(err)
 	}
@@ -70,8 +185,10 @@ func TestOpenInNewTab(t *testing.T) {
 
 // The tab does not inherit what says where dash runs.
 func TestNewTabEnv(t *testing.T) {
-	env := newTabEnv([]string{"TMUX=/tmp/x,1,0", "ZELLIJ=0", "TSPACE_TASK=PAY-1", "TSPACE_WINDOW=_root", "TSPACE_ROOT=/old", "GIT_DIR=/wrong", "GIT_WORK_TREE=/wrong", "GIT_CONFIG_COUNT=1", "HOME=/h"}, "/state")
-	if !slices.Equal(env, []string{"HOME=/h", "TSPACE_ROOT=/state"}) {
+	env := newTabEnv([]string{"TMUX=/tmp/x,1,0", "ZELLIJ=0", "TSPACE_TASK=PAY-1", "TSPACE_WINDOW=_root", "TSPACE_ROOT=/old", "GIT_DIR=/wrong", "GIT_WORK_TREE=/wrong", "GIT_CONFIG_COUNT=1", "HOME=/h",
+		"HERDR_ENV=1", "HERDR_WORKSPACE_ID=w1", "HERDR_TAB_ID=t1", "HERDR_PANE_ID=p1", "HERDR_SESSION=work"}, "/state")
+	// HERDR_SESSION names the server, which the tab must reach too.
+	if !slices.Equal(env, []string{"HOME=/h", "HERDR_SESSION=work", "TSPACE_ROOT=/state"}) {
 		t.Fatalf("env %q", env)
 	}
 }
