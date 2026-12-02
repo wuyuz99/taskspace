@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"sync/atomic"
 	"testing"
 
@@ -67,6 +68,45 @@ func TestRealZellijConformance(t *testing.T) {
 				})
 				return s
 			},
+		}
+	})
+}
+
+// The herdr adapter in docs/, through tspace's adapter protocol, in a herdr
+// session of its own so it can't touch anyone's workspaces.
+func TestRealHerdrAdapterConformance(t *testing.T) {
+	for _, bin := range []string{"herdr", "jq", "sh"} {
+		if _, err := exec.LookPath(bin); err != nil {
+			t.Skip(bin + " unavailable")
+		}
+	}
+	script, err := filepath.Abs(filepath.Join("..", "..", "docs", "tspace-mux-herdr.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := fmt.Sprintf("tspace-conf-%d", os.Getpid())
+	t.Setenv("HERDR_SESSION", session)
+	t.Setenv("HERDR_ENV", "")
+	t.Setenv("TSPACE_HERDR_GRACE", "0")
+	// Run from inside a herdr pane, this would point at that pane's server.
+	if v, ok := os.LookupEnv("HERDR_SOCKET_PATH"); ok {
+		os.Unsetenv("HERDR_SOCKET_PATH")
+		t.Cleanup(func() { os.Setenv("HERDR_SOCKET_PATH", v) })
+	}
+	t.Cleanup(func() {
+		exec.Command("herdr", "session", "stop", session).Run()
+		exec.Command("herdr", "session", "delete", session).Run()
+	})
+
+	a := runtime.NewAdapter("herdr", []string{"sh", script}, tsexec.Real())
+	if err := a.Available(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	var n atomic.Int32
+	runtimetest.Conformance(t, func(*testing.T) runtimetest.Target {
+		return runtimetest.Target{
+			Runtime: a,
+			Session: func(*testing.T) string { return fmt.Sprintf("tspace@hc-%d", n.Add(1)) },
 		}
 	})
 }
