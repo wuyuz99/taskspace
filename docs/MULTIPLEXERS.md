@@ -110,6 +110,36 @@ success. Any other status is a failure, and tspace shows the adapter's stderr.
 Future protocol versions will be announced through `check`. An adapter that
 sees a version it does not know should exit non-zero.
 
+### herdr
+
+[`tspace-mux-herdr.sh`](tspace-mux-herdr.sh) drives [herdr](https://herdr.dev),
+a multiplexer that tracks what coding agents in its panes are doing. It needs
+herdr (checked with 0.9.5) and `jq`:
+
+```bash
+cp docs/tspace-mux-herdr.sh ~/.local/bin/tspace-mux-herdr
+chmod +x ~/.local/bin/tspace-mux-herdr
+tspace config multiplexer herdr
+```
+
+Each task is a herdr workspace named after its session, such as
+`tspace@PAY-142`, and each window a tab in it, so every task shares one herdr
+server and its sidebar. tspace uses herdr's default session, or the one
+`HERDR_SESSION` names, and starts its server when none is running.
+
+- A herdr pane always runs your shell, so a window's command is typed into it.
+  When the command exits, the shell's prompt comes back under its output and
+  `tspace status` shows the window as exited.
+- An agent herdr sees as blocked, or done and not yet looked at, shows as
+  `bell` in `tspace status`.
+- `tspace attach` from inside herdr switches to the task's workspace instead
+  of starting a second client. With several clients attached, which one moves
+  is herdr's choice.
+- The task's title is a workspace token named `title`, for a sidebar row that
+  shows `$title`.
+- `TSPACE_HERDR_GRACE` sets how many seconds `stop` and `close` wait after
+  interrupting a window, 2 by default.
+
 ## Adding a built-in multiplexer
 
 Implement `runtime.Runtime` (`internal/runtime/runtime.go`) and add one line
