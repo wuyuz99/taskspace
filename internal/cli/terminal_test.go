@@ -91,11 +91,11 @@ func TestAttachNewTabFailures(t *testing.T) {
 	if err := h.exec(t, h.app.newAttachCmd(), "PAY-1", "--new-tab"); !errors.Is(err, busy) || !strings.Contains(err.Error(), fallback) {
 		t.Errorf("unreadable session: %v", err)
 	}
-	// A multiplexer that is not installed is not a stopped session: starting
-	// would fail as well.
+	// A multiplexer that is not installed is not a stopped session, and
+	// neither starting nor attaching by hand would get further.
 	missing := fmt.Errorf("exec tmux: %w", osexec.ErrNotFound)
 	h.fake().Fail(runtimetest.OpHasSession, missing)
-	if err := h.exec(t, h.app.newAttachCmd(), "PAY-1", "--new-tab"); !errors.Is(err, missing) || !strings.Contains(err.Error(), fallback) {
+	if err := h.exec(t, h.app.newAttachCmd(), "PAY-1", "--new-tab"); !errors.Is(err, missing) || strings.Contains(err.Error(), fallback) || strings.Contains(err.Error(), "tspace start") {
 		t.Errorf("no multiplexer: %v", err)
 	}
 	h.fake().Fail(runtimetest.OpHasSession, nil)

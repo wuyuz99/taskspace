@@ -6,11 +6,13 @@ import (
 	"fmt"
 	"os"
 	osexec "os/exec"
+	"path/filepath"
 	goruntime "runtime"
 	"strings"
 	"time"
 
 	tsexec "github.com/wuyuz99/taskspace/internal/exec"
+	"github.com/wuyuz99/taskspace/internal/runtime"
 	"github.com/wuyuz99/taskspace/internal/task"
 )
 
@@ -58,6 +60,10 @@ func (a *App) attachInNewTab(ctx context.Context, taskName string) error {
 	// Not SessionUp: it counts a multiplexer that is not installed as no
 	// session, and here that would send the caller to a start that fails too.
 	running, err := a.Runtime.HasSession(ctx, a.Runtime.SessionName(taskName))
+	if runtime.NotInstalled(err) {
+		// Attaching in a terminal would fail the same way: no fallback line.
+		return err
+	}
 	if err != nil {
 		return newTabFallback(err, taskName)
 	}
@@ -97,13 +103,16 @@ func (a *App) launch(ctx context.Context, argv []string) error {
 		return fmt.Errorf("%s not found (%v); change it with tspace config", argv[0], cmd.Err)
 	}
 	cmd.Env = newTabEnv(os.Environ(), a.Store.Root())
-	out, err := os.CreateTemp("", "tspace-launch-*.log")
-	if err != nil {
-		return err
+	removeStaleLaunchLogs()
+	// Without a temp directory to write to, the program still runs; only a
+	// failure's message is lost.
+	out, err := os.CreateTemp("", launchLogPrefix+"*.log")
+	if err == nil {
+		// Removing it fails on Windows while the program still holds it open;
+		// a later launch removes it.
+		defer func() { _ = out.Close(); _ = os.Remove(out.Name()) }()
+		cmd.Stdout, cmd.Stderr = out, out
 	}
-	// Removing it fails on Windows while the program still holds it open.
-	defer func() { _ = out.Close(); _ = os.Remove(out.Name()) }()
-	cmd.Stdout, cmd.Stderr = out, out
 	detach(cmd)
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("%s: %w", argv[0], err)
@@ -113,8 +122,11 @@ func (a *App) launch(ctx context.Context, argv []string) error {
 	select {
 	case err := <-done:
 		if err != nil {
-			b, _ := os.ReadFile(out.Name())
-			msg := strings.TrimSpace(string(b))
+			var msg string
+			if out != nil {
+				b, _ := os.ReadFile(out.Name())
+				msg = strings.TrimSpace(string(b))
+			}
 			if msg == "" {
 				msg = err.Error()
 			}
@@ -124,6 +136,19 @@ func (a *App) launch(ctx context.Context, argv []string) error {
 	case <-ctx.Done():
 	}
 	return nil
+}
+
+const launchLogPrefix = "tspace-launch-"
+
+// removeStaleLaunchLogs removes the output files of launches an hour old or
+// more, which launch could not remove because the program still had them open.
+func removeStaleLaunchLogs() {
+	logs, _ := filepath.Glob(filepath.Join(os.TempDir(), launchLogPrefix+"*.log"))
+	for _, p := range logs {
+		if fi, err := os.Stat(p); err == nil && time.Since(fi.ModTime()) > time.Hour {
+			_ = os.Remove(p)
+		}
+	}
 }
 
 // newTabEnv is the environment a new tab or editor is opened with: tspace's,
