@@ -9,10 +9,12 @@
 #   tspace config multiplexer herdr
 #
 # Mapping. A tspace session is a herdr *session*, a server of its own (why:
-# docs/MULTIPLEXERS.md), named after it with what herdr does not allow in a
-# name made _ (tspace@PAY-1 is tspace_PAY-1) and TSPACE_HERDR_PREFIX before
-# it. Its one *workspace* is labelled with the session name, and a tspace
-# window is a *tab* labelled with the window name.
+# docs/MULTIPLEXERS.md), named after it with TSPACE_HERDR_PREFIX before it:
+# tspace's ~ escape made . and anything else herdr does not allow in a name
+# made _ (tspace@PAY-1 is tspace_PAY-1, tspace@a.b is tspace_a.2eb). A name
+# over herdr's 64 bytes is cut short and ends in a checksum of the whole.
+# Its *workspace* is labelled with the session name, and a tspace window is
+# a *tab* labelled with the window name.
 #
 # Liveness. A herdr pane always starts the user's shell, so the command is
 # typed into that shell and runs through a wrapper that records its pid. The
@@ -38,7 +40,14 @@ caller_session=${HERDR_SESSION:-}
 # Every operation but check names the session first: talk to its server. A
 # socket path, set inside a herdr pane, would win over HERDR_SESSION.
 if [ "$op" != check ]; then
-	HERDR_SESSION=${TSPACE_HERDR_PREFIX:-}$(printf '%s' "${1:?usage: tspace-mux-herdr $op SESSION ...}" | tr -c 'A-Za-z0-9._-' _)
+	# tspace escapes everything but [A-Za-z0-9_-] as ~XX, and . is not among
+	# them, so ~ -> . keeps two tasks from sharing a name.
+	HERDR_SESSION=$(printf '%s%s' "${TSPACE_HERDR_PREFIX:-}" "${1:?usage: tspace-mux-herdr $op SESSION ...}" |
+		LC_ALL=C tr '~' . | LC_ALL=C tr -c 'A-Za-z0-9._-' _)
+	if [ ${#HERDR_SESSION} -gt 64 ]; then
+		sum=$(printf '%s' "$HERDR_SESSION" | cksum | cut -d' ' -f1)
+		HERDR_SESSION=$(printf '%s' "$HERDR_SESSION" | LC_ALL=C cut -c1-$((63 - ${#sum})))-$sum
+	fi
 	export HERDR_SESSION
 	unset HERDR_SOCKET_PATH
 	[ "$caller_session" = "$HERDR_SESSION" ] && own=$in_herdr || own=
@@ -60,15 +69,19 @@ q() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 # names follow herdr's API schema (checked against 0.9.5).
 h() { herdr "$@"; }
 
-# The task's workspace, the only one in its server; nothing when the server
-# is not running.
-ws_id() {
-	h workspace list 2>/dev/null | jq -r '.result.workspaces[0].workspace_id // empty'
+# The task's workspace, the one labelled with the session name (the user may
+# add others to its server); nothing when the server is not running.
+ws_id() { # SESSION
+	h workspace list 2>/dev/null | jq -r --arg l "$1" 		'[.result.workspaces[] | select(.label == $l)][0].workspace_id // empty'
 }
 
 need_ws() {
-	w=$(ws_id)
-	[ -n "$w" ] || die "no session $1"
+	w=$(ws_id "$1")
+	if [ -z "$w" ]; then
+		# Show herdr's own error, if it has one, before ours.
+		h workspace list >/dev/null || :
+		die "no session $1"
+	fi
 	printf '%s' "$w"
 }
 
@@ -175,8 +188,16 @@ check)
 	;;
 
 state)
-	w=$(ws_id)
+	w=$(ws_id "$1")
 	if [ -z "$w" ]; then
+		# A server whose workspace ended outside tspace (its last tab exited,
+		# or the user closed it) would never be stopped: tspace stops only a
+		# session that exists. Leave one that new-session is starting.
+		if h workspace list >/dev/null 2>&1 &&
+			! { [ -r "$sd/.new" ] &&
+				[ $(($(date +%s) - $(cat "$sd/.new"))) -lt $STARTING_FOR ]; }; then
+			end_server
+		fi
 		echo missing
 		exit 0
 	fi
@@ -203,9 +224,12 @@ state)
 
 new-session)
 	session=$1 name=$2 dir=$3
+	mkdir -p "$sd"
+	date +%s >"$sd/.new"
 	ensure_server
-	[ -z "$(ws_id)" ] || die "session $session exists"
+	[ -z "$(ws_id "$session")" ] || die "session $session exists"
 	out=$(h workspace create --label "$session" --cwd "${dir:-$PWD}" --no-focus)
+	rm -f "$sd/.new"
 	tab=$(printf '%s' "$out" | jq -r .result.tab.tab_id)
 	pane=$(printf '%s' "$out" | jq -r .result.root_pane.pane_id)
 	h tab rename "$tab" "$name" >/dev/null
@@ -241,14 +265,14 @@ respawn)
 	;;
 
 stop)
-	w=$(ws_id)
+	w=$(ws_id "$1")
 	# shellcheck disable=SC2046 # pane ids have no spaces
 	[ -z "$w" ] || interrupt $(panes "$w")
 	end_server
 	;;
 
 close)
-	w=$(ws_id)
+	w=$(ws_id "$1")
 	[ -n "$w" ] || exit 0
 	# The window's tab, and how many tabs there are.
 	set -- "$1" "$2" $(h tab list --workspace "$w" | jq -r --arg l "$2" \

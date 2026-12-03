@@ -117,7 +117,9 @@ func TestRealHerdrAdapterConformance(t *testing.T) {
 			}
 		}
 		want := []string{prefix + "tspace_hs-a", prefix + "tspace_hs-b"}
-		if got := herdrSessions(prefix); !slices.Equal(got, want) {
+		got := herdrSessions(prefix)
+		slices.Sort(got) // herdr's order is not documented
+		if !slices.Equal(got, want) {
 			t.Errorf("herdr sessions = %q, want %q", got, want)
 		}
 		for _, s := range []string{"tspace@hs-a", "tspace@hs-b"} {
