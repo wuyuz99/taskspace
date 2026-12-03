@@ -170,7 +170,7 @@ A few things differ from working locally:
 
 - State, worktrees and notes are on the remote machine, and each machine has its
   own tasks. There is no dash across machines.
-- dash's `t` runs `config terminal` on the machine dash runs on, which has no
+- dash's `t` and `attach --new-tab` run `config terminal` on the machine tspace runs on, which has no
   terminal of yours to open a tab in. Use `enter` instead, or connect again
   and run `tspace attach TASK`.
 - `tspace editor TASK --print` writes the workspace file and prints its path,

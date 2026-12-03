@@ -315,7 +315,9 @@ func (a *App) newRootCmd() *cobra.Command {
 			"Run inside another root, a command warns that it is not using it.\n" +
 			"The windows tspace opens get TSPACE_ROOT set to the root that started them.\n\n" +
 			"For scripts and agents: open, attach, shell, dash and `task brief --edit`\n" +
-			"take over the terminal and need a TTY, and window switches to the new\n" +
+			"take over the terminal and need a TTY; `attach --new-tab` and `open\n" +
+			"--new-tab` need none: they open the task in a new tab of the person's\n" +
+			"terminal (`tspace config terminal`) and return. window switches to the new\n" +
 			"window unless given --detach. Every other command runs to completion,\n" +
 			"prints its result on stdout and warnings on stderr, and exits non-zero on\n" +
 			"failure. status, task list and task show take --json. An agent working\n" +

@@ -614,6 +614,9 @@ func (m dashModel) key(msg tea.KeyMsg) (tea.Model, tea.Cmd) {
 				return dashDoneMsg{err: err}
 			}
 			if err := m.app.openInNewTab(m.ctx, row.Task); err != nil {
+				if errors.Is(err, errNoTerminal) {
+					err = fmt.Errorf("%w; press enter to attach in this one, or %s", errNoTerminal, setTerminalHint)
+				}
 				return dashDoneMsg{err: err}
 			}
 			return dashDoneMsg{text: "opened " + row.label() + " in a new tab"}

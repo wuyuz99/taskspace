@@ -354,6 +354,10 @@ terminal delegating the new tab to its existing process. The launcher also
 receives the environment. The command must execute in the same Unix/WSL
 environment as tspace; a Windows Terminal configuration needs the WSL bridge.
 
+The same is a command, for scripts and agents: `tspace attach TASK --new-tab`,
+or `tspace open TASK --new-tab` to start the task first. See [opening a task
+from an agent](CODING_AGENTS.md#open-a-task-for-the-person).
+
 ## Troubleshooting
 
 - A missing or dead session/window: see [opening and restarting windows](WORKSPACE.md#enter-the-whole-workspace) and [recovering an agent](CODING_AGENTS.md#recover-a-stopped-agent).

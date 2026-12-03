@@ -41,10 +41,10 @@ require explicit task names.
 | `tspace repo move OLD REPO --to NEW [--name NAME]` | Move a repository to another task with its worktree, uncommitted files, settings and saved windows; rolls back on failure. Refuses while its windows are open. Directory-based agent conversations stay at the old path unless carried (`config carry-conversations`). Dash: `m` |
 | `tspace start TASK [REPO... / --root] [--no-runtime] [--fresh]` | Create worktrees, launch the session, resuming agents' conversations where they ran before; naming REPOs or `--root` starts only those windows; `--no-runtime` stops after the worktrees |
 | `tspace start --interrupted [--fresh]` | Start every task a computer restart, or anything but stop and clean, interrupted |
-| `tspace open TASK [--fresh]` | Prepare worktrees, show brief/handoff, and attach |
+| `tspace open TASK [--fresh] [--new-tab]` | Prepare worktrees, show brief/handoff, and attach; `--new-tab` attaches in a new terminal tab instead, as `attach --new-tab` does |
 | `tspace restart TASK REPO` / `tspace restart TASK --root` [`--resume` / `--fresh`] | Relaunch a dead repository or root window (or saved `_WINDOW`), resuming its conversation when it has a resume command |
 | `tspace stop TASK [REPO / _WINDOW / --root]` | Interrupt agents, end the session (or only that window), keep worktrees |
-| `tspace attach [TASK]` | Attach (or switch the client when already inside the multiplexer) |
+| `tspace attach [TASK] [--new-tab]` | Attach (or switch the client when already inside the multiplexer); `--new-tab` opens the running session in a new tab of the terminal set with `config terminal` and returns without waiting for it, so an agent can run it. Dash: `t` |
 | `tspace window TASK [REPO / --root] [--agent / -- CMD] [--name N [--save]] [-d]` | Open another window in the running session, and with `--save` on every start |
 | `tspace window TASK --save N` | Save an open extra window as it was opened. Dash: `W` |
 | `tspace window TASK --forget N` / `tspace window TASK --rename OLD NEW` | Forget a saved window; rename an extra window |
