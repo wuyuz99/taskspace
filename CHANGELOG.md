@@ -21,8 +21,9 @@ upgrade.
   zellij only the terminal tab shows it. Adapters can show it with the new
   optional `label` operation; one without it works as before.
 - An adapter for [herdr](https://herdr.dev), `docs/tspace-mux-herdr.sh`:
-  each task is a herdr workspace and each window a tab, and an agent herdr
-  sees as blocked or done shows as `bell` in `status`. See
+  each task is a herdr session of its own and each window a tab in it, so
+  attaching one task leaves other herdr windows where they are (#215), and
+  an agent herdr sees as blocked or done shows as `bell` in `status`. See
   [multiplexers](docs/MULTIPLEXERS.md#herdr).
 
 ### Changed

@@ -6,6 +6,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -72,8 +74,8 @@ func TestRealZellijConformance(t *testing.T) {
 	})
 }
 
-// The herdr adapter in docs/, through tspace's adapter protocol, in a herdr
-// session of its own so it can't touch anyone's workspaces.
+// The herdr adapter in docs/, through tspace's adapter protocol, in herdr
+// sessions named apart so it can't touch anyone's workspaces.
 func TestRealHerdrAdapterConformance(t *testing.T) {
 	for _, bin := range []string{"herdr", "jq", "sh"} {
 		if _, err := exec.LookPath(bin); err != nil {
@@ -84,8 +86,8 @@ func TestRealHerdrAdapterConformance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	session := fmt.Sprintf("tspace-conf-%d", os.Getpid())
-	t.Setenv("HERDR_SESSION", session)
+	prefix := fmt.Sprintf("tspace-conf-%d-", os.Getpid())
+	t.Setenv("TSPACE_HERDR_PREFIX", prefix)
 	t.Setenv("HERDR_ENV", "")
 	t.Setenv("TSPACE_HERDR_GRACE", "0")
 	// Run from inside a herdr pane, this would point at that pane's server.
@@ -93,15 +95,40 @@ func TestRealHerdrAdapterConformance(t *testing.T) {
 		os.Unsetenv("HERDR_SOCKET_PATH")
 		t.Cleanup(func() { os.Setenv("HERDR_SOCKET_PATH", v) })
 	}
+	// Stop ends a task's herdr session; this is for a test that failed first.
 	t.Cleanup(func() {
-		exec.Command("herdr", "session", "stop", session).Run()
-		exec.Command("herdr", "session", "delete", session).Run()
+		for _, name := range herdrSessions(prefix) {
+			exec.Command("herdr", "session", "stop", name).Run()
+			exec.Command("herdr", "session", "delete", name).Run()
+		}
 	})
 
 	a := runtime.NewAdapter("herdr", []string{"sh", script}, tsexec.Real())
 	if err := a.Available(context.Background()); err != nil {
 		t.Fatal(err)
 	}
+
+	// One herdr server per task (#215).
+	t.Run("server per task", func(t *testing.T) {
+		ctx := context.Background()
+		for _, s := range []string{"tspace@hs-a", "tspace@hs-b"} {
+			if err := a.Start(ctx, s, []runtime.Window{{Name: "root", Dir: t.TempDir()}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		want := []string{prefix + "tspace_hs-a", prefix + "tspace_hs-b"}
+		if got := herdrSessions(prefix); !slices.Equal(got, want) {
+			t.Errorf("herdr sessions = %q, want %q", got, want)
+		}
+		for _, s := range []string{"tspace@hs-a", "tspace@hs-b"} {
+			if err := a.Stop(ctx, s); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if got := herdrSessions(prefix); len(got) != 0 {
+			t.Errorf("stopped tasks left herdr sessions %q", got)
+		}
+	})
 	var n atomic.Int32
 	runtimetest.Conformance(t, func(*testing.T) runtimetest.Target {
 		return runtimetest.Target{
@@ -109,4 +136,16 @@ func TestRealHerdrAdapterConformance(t *testing.T) {
 			Session: func(*testing.T) string { return fmt.Sprintf("tspace@hc-%d", n.Add(1)) },
 		}
 	})
+}
+
+// herdrSessions lists the herdr sessions whose names start with prefix.
+func herdrSessions(prefix string) []string {
+	out, _ := exec.Command("herdr", "session", "list").Output()
+	var names []string
+	for _, line := range strings.Split(string(out), "\n") {
+		if name, _, _ := strings.Cut(line, " "); strings.HasPrefix(name, prefix) {
+			names = append(names, name)
+		}
+	}
+	return names
 }
