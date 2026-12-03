@@ -65,7 +65,7 @@ func (a *App) newLaunchCmd(open bool) *cobra.Command {
 			if open && newTab {
 				// Before starting agents that nobody could then see.
 				if _, err := a.newTabTerminal(); err != nil {
-					return fmt.Errorf("%w\nto open it in a terminal instead, run: tspace open %s", err, name)
+					return fmt.Errorf("%w\nto open it in a terminal instead, run: tspace open %s%s", err, name, a.rootNote())
 				}
 			}
 			res, err := a.workspaceFor(cmd).Start(ctx, name, workspace.StartOptions{Root: root, Repos: args[1:], NoRuntime: noRuntime, Fresh: fresh})

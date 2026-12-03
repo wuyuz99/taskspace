@@ -36,12 +36,17 @@ func (a *App) newTabTerminal() ([]string, error) {
 	if len(c.Terminal) == 0 {
 		return nil, fmt.Errorf("%w; %s", errNoTerminal, setTerminalHint)
 	}
+	// Checked here too, not only when launching, so that `open --new-tab`
+	// fails before starting agents that nobody could then see.
+	if _, err := osexec.LookPath(c.Terminal[0]); err != nil {
+		return nil, fmt.Errorf("%s not found (%v); change it with tspace config terminal", c.Terminal[0], err)
+	}
 	return c.Terminal, nil
 }
 
 // multiplexerEnv is the environment that chooses which multiplexer, and
 // which of its servers, tspace uses.
-var multiplexerEnv = []string{"TSPACE_MULTIPLEXER", "TMUX_TMPDIR", "HERDR_SESSION"}
+var multiplexerEnv = []string{"TSPACE_MULTIPLEXER", "TMUX_TMPDIR", "ZELLIJ_SOCKET_DIR", "HERDR_SESSION"}
 
 // openInNewTab attaches to the task's session in a new tab of the user's
 // terminal, with the command from `tspace config terminal`.
@@ -86,7 +91,7 @@ func (a *App) attachInNewTab(ctx context.Context, taskName string) error {
 			// error, which says how to set it up.
 			return unusable
 		}
-		return newTabFallback(err, taskName)
+		return a.newTabFallback(err, taskName)
 	}
 	if !running {
 		return fmt.Errorf("%s's session is not running; start it first with: tspace start %s, or start and open it with: tspace open %s --new-tab", taskName, taskName, taskName)
@@ -99,14 +104,24 @@ func (a *App) attachInNewTab(ctx context.Context, taskName string) error {
 // for a caller such as an agent to hand to the person.
 func (a *App) openNewTab(ctx context.Context, taskName string) error {
 	if err := a.openInNewTab(ctx, taskName); err != nil {
-		return newTabFallback(err, taskName)
+		return a.newTabFallback(err, taskName)
 	}
 	a.printf("opened %s in a new tab\n", taskName)
 	return nil
 }
 
-func newTabFallback(err error, taskName string) error {
-	return fmt.Errorf("%w\nto attach in a terminal instead, run: tspace attach %s", err, taskName)
+func (a *App) newTabFallback(err error, taskName string) error {
+	return fmt.Errorf("%w\nto attach in a terminal instead, run: tspace attach %s%s", err, taskName, a.rootNote())
+}
+
+// rootNote is what a command line given for a person to run needs added when
+// tspace runs with a state root other than the default, which their own
+// terminal would use.
+func (a *App) rootNote() string {
+	if home, err := os.UserHomeDir(); err == nil && a.Store.Root() == filepath.Join(home, ".tspace") {
+		return ""
+	}
+	return " (with " + task.EnvRoot + "=" + a.Store.Root() + ")"
 }
 
 // launch starts a program the user configured to open something of theirs,
