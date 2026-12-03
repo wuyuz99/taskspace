@@ -62,6 +62,12 @@ func (a *App) newLaunchCmd(open bool) *cobra.Command {
 			if err != nil {
 				return err
 			}
+			if open && newTab {
+				// Before starting agents that nobody could then see.
+				if _, err := a.newTabTerminal(); err != nil {
+					return fmt.Errorf("%w\nto open it in a terminal instead, run: tspace open %s", err, name)
+				}
+			}
 			res, err := a.workspaceFor(cmd).Start(ctx, name, workspace.StartOptions{Root: root, Repos: args[1:], NoRuntime: noRuntime, Fresh: fresh})
 			if err != nil || noRuntime {
 				return err
@@ -99,8 +105,10 @@ func (a *App) newLaunchCmd(open bool) *cobra.Command {
 			"script, use `tspace start TASK` and read `tspace status TASK` instead.\n\n" +
 			"--new-tab needs no TTY, so a script or an agent can run it: open starts\n" +
 			"the task, then attaches in a new tab as `tspace attach TASK --new-tab`\n" +
-			"does. If the tab cannot be opened, the session is still up, and the\n" +
-			"error ends with the `tspace attach TASK` line to run in a terminal."
+			"does. With no terminal set, it starts nothing, and the error ends with\n" +
+			"the `tspace open TASK` line to run in a terminal. If the tab cannot be\n" +
+			"opened, the session is still up, and the error ends with the\n" +
+			"`tspace attach TASK` line instead."
 		cmd.Args = cobra.ExactArgs(1)
 		cmd.Flags().BoolVar(&newTab, "new-tab", false, newTabUsage)
 	} else {

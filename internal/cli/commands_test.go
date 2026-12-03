@@ -31,6 +31,7 @@ func TestMain(m *testing.M) {
 		env = append(env, "ARGS="+strings.Join(os.Args[1:], " "))
 		_ = os.WriteFile(out, []byte(strings.Join(env, "\n")), 0o644)
 		if os.Getenv("TSPACE_TEST_SHELL_FAIL") != "" {
+			_, _ = os.Stderr.WriteString("fake shell failed on purpose\n")
 			os.Exit(3)
 		}
 		os.Exit(0)

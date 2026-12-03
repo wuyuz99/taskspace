@@ -12,7 +12,6 @@ import (
 	"time"
 
 	tsexec "github.com/wuyuz99/taskspace/internal/exec"
-	"github.com/wuyuz99/taskspace/internal/runtime"
 	"github.com/wuyuz99/taskspace/internal/task"
 )
 
@@ -28,28 +27,48 @@ var errNoTerminal = errors.New("no terminal is set for new tabs")
 
 const setTerminalHint = "set yours with tspace config terminal, e.g.: tspace config terminal wezterm cli spawn --"
 
+// newTabTerminal is the command set with `tspace config terminal`.
+func (a *App) newTabTerminal() ([]string, error) {
+	c, err := a.Store.LoadConfig()
+	if err != nil {
+		return nil, err
+	}
+	if len(c.Terminal) == 0 {
+		return nil, fmt.Errorf("%w; %s", errNoTerminal, setTerminalHint)
+	}
+	return c.Terminal, nil
+}
+
+// multiplexerEnv is the environment that chooses which multiplexer, and
+// which of its servers, tspace uses.
+var multiplexerEnv = []string{"TSPACE_MULTIPLEXER", "TMUX_TMPDIR", "HERDR_SESSION"}
+
 // openInNewTab attaches to the task's session in a new tab of the user's
 // terminal, with the command from `tspace config terminal`.
 func (a *App) openInNewTab(ctx context.Context, taskName string) error {
-	c, err := a.Store.LoadConfig()
+	terminal, err := a.newTabTerminal()
 	if err != nil {
 		return err
-	}
-	if len(c.Terminal) == 0 {
-		return fmt.Errorf("%w; %s", errNoTerminal, setTerminalHint)
 	}
 	self, err := os.Executable()
 	if err != nil {
 		return err
 	}
-	// Carry the root in the command too: single-instance terminals launch
-	// tabs from their existing server, which may have a different environment.
-	command := []string{"env", task.EnvRoot + "=" + a.Store.Root(), self}
+	// Carry the root, and what chooses the multiplexer, in the command too:
+	// single-instance terminals launch tabs from their existing server, which
+	// may have a different environment.
+	command := []string{"env", task.EnvRoot + "=" + a.Store.Root()}
+	for _, name := range multiplexerEnv {
+		if v, ok := os.LookupEnv(name); ok {
+			command = append(command, name+"="+v)
+		}
+	}
+	command = append(command, self)
 	if a.noTitle {
 		command = append(command, "--no-title")
 	}
 	command = append(command, "attach", taskName)
-	return a.launch(ctx, terminalArgv(c.Terminal, command))
+	return a.launch(ctx, terminalArgv(terminal, command))
 }
 
 const newTabUsage = "attach in a new tab of the terminal set with tspace config terminal, not this one"
@@ -60,11 +79,13 @@ func (a *App) attachInNewTab(ctx context.Context, taskName string) error {
 	// Not SessionUp: it counts a multiplexer that is not installed as no
 	// session, and here that would send the caller to a start that fails too.
 	running, err := a.Runtime.HasSession(ctx, a.Runtime.SessionName(taskName))
-	if runtime.NotInstalled(err) {
-		// Attaching in a terminal would fail the same way: no fallback line.
-		return err
-	}
 	if err != nil {
+		if unusable := a.Runtime.Available(ctx); unusable != nil {
+			// The multiplexer can't be used at all, so attaching in a
+			// terminal would fail the same way: no fallback line, and its
+			// error, which says how to set it up.
+			return unusable
+		}
 		return newTabFallback(err, taskName)
 	}
 	if !running {
@@ -95,8 +116,10 @@ func newTabFallback(err error, taskName string) error {
 //
 // tspace may exit long before the program does, as `attach --new-tab` does,
 // so the program writes to a file rather than a pipe tspace reads, which
-// would break once tspace is gone; and it runs detached from tspace's process
-// group, which whoever ran tspace, such as an agent's shell, may end with it.
+// would break once tspace is gone. On Unix, unless tspace is in its
+// terminal's foreground, the program runs in a session of its own, outside
+// the process group that whoever ran tspace, such as an agent's shell, may end
+// with it; in the foreground it stays, to reach the terminal (see detach).
 func (a *App) launch(ctx context.Context, argv []string) error {
 	cmd := osexec.Command(argv[0], argv[1:]...)
 	if cmd.Err != nil {

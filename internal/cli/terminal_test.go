@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
@@ -8,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/wuyuz99/taskspace/internal/fspath"
 	"github.com/wuyuz99/taskspace/internal/runtime/runtimetest"
@@ -81,7 +83,8 @@ func TestAttachNewTabFailures(t *testing.T) {
 
 	h.setTerminal(t)
 	t.Setenv("TSPACE_TEST_SHELL_FAIL", "1")
-	if err := h.exec(t, h.app.newAttachCmd(), "PAY-1", "--new-tab"); err == nil || !strings.Contains(err.Error(), fallback) {
+	// What the terminal said is the error.
+	if err := h.exec(t, h.app.newAttachCmd(), "PAY-1", "--new-tab"); err == nil || !strings.Contains(err.Error(), fallback) || !strings.Contains(err.Error(), "failed on purpose") {
 		t.Errorf("failing terminal: %v", err)
 	}
 	t.Setenv("TSPACE_TEST_SHELL_FAIL", "")
@@ -92,13 +95,16 @@ func TestAttachNewTabFailures(t *testing.T) {
 		t.Errorf("unreadable session: %v", err)
 	}
 	// A multiplexer that is not installed is not a stopped session, and
-	// neither starting nor attaching by hand would get further.
+	// neither starting nor attaching by hand would get further. The error is
+	// the availability check's, which says how to set the multiplexer up.
 	missing := fmt.Errorf("exec tmux: %w", osexec.ErrNotFound)
 	h.fake().Fail(runtimetest.OpHasSession, missing)
-	if err := h.exec(t, h.app.newAttachCmd(), "PAY-1", "--new-tab"); !errors.Is(err, missing) || strings.Contains(err.Error(), fallback) || strings.Contains(err.Error(), "tspace start") {
+	h.fake().Fail(runtimetest.OpAvailable, fmt.Errorf("install tmux: %w", missing))
+	if err := h.exec(t, h.app.newAttachCmd(), "PAY-1", "--new-tab"); !errors.Is(err, missing) || !strings.Contains(err.Error(), "install tmux") || strings.Contains(err.Error(), fallback) || strings.Contains(err.Error(), "tspace start") {
 		t.Errorf("no multiplexer: %v", err)
 	}
 	h.fake().Fail(runtimetest.OpHasSession, nil)
+	h.fake().Fail(runtimetest.OpAvailable, nil)
 
 	if _, err := h.app.Store.Create("STOPPED"); err != nil {
 		t.Fatal(err)
@@ -115,6 +121,13 @@ func TestAttachNewTabFailures(t *testing.T) {
 func TestOpenNewTab(t *testing.T) {
 	h := newHarness(t)
 	h.startedTask(t, "PAY-1")
+	// Without a terminal, nothing is started for a tab that can't open.
+	if err := h.exec(t, h.app.newOpenCmd(), "PAY-1", "--new-tab"); !errors.Is(err, errNoTerminal) || !strings.Contains(err.Error(), "tspace open PAY-1") {
+		t.Fatalf("without a terminal: %v", err)
+	}
+	if got := started(h.fake()); len(got) != 0 {
+		t.Fatalf("started without a terminal: %v", got)
+	}
 	out := h.setTerminal(t)
 	if err := h.exec(t, h.app.newOpenCmd(), "PAY-1", "--new-tab"); err != nil {
 		t.Fatal(err)
@@ -164,10 +177,16 @@ func TestOpenInNewTab(t *testing.T) {
 		t.Fatalf("without a terminal = %v", err)
 	}
 	out := h.setTerminal(t)
+	// What chooses the multiplexer's server goes with the command, for
+	// terminals that open tabs from a server with its own environment.
+	t.Setenv("HERDR_SESSION", "work")
 	if err := h.app.openInNewTab(t.Context(), "PAY-1"); err != nil {
 		t.Fatal(err)
 	}
 	env := readShellEnv(t, out)
+	if !strings.Contains(env["ARGS"], "HERDR_SESSION=work") {
+		t.Errorf("the command lost HERDR_SESSION: %q", env["ARGS"])
+	}
 	if !fspath.Same(env["TSPACE_ROOT"], h.app.Store.Root()) {
 		t.Errorf("the tab's TSPACE_ROOT = %q", env["TSPACE_ROOT"])
 	}
@@ -190,5 +209,25 @@ func TestNewTabEnv(t *testing.T) {
 	// HERDR_SESSION names the server, which the tab must reach too.
 	if !slices.Equal(env, []string{"HOME=/h", "HERDR_SESSION=work", "TSPACE_ROOT=/state"}) {
 		t.Fatalf("env %q", env)
+	}
+}
+
+// dash's t without a terminal offers enter, its own way to attach.
+func TestDashNewTabWithoutTerminal(t *testing.T) {
+	h, _ := loadedDash(t)
+	if err := h.exec(t, h.app.newStartCmd(), "A-1"); err != nil {
+		t.Fatal(err)
+	}
+	m := newDashModel(context.Background(), h.app, time.Second)
+	m = drive(t, m, dashDataMsg(h.app.dashLoad(context.Background())))
+	for i, row := range m.data.Rows {
+		if row.Task == "A-1" {
+			m.cursor = i
+			break
+		}
+	}
+	m = drive(t, m, key("t"))
+	if !m.noteErr || !strings.Contains(m.note, "press enter") || !strings.Contains(m.note, "tspace config terminal") {
+		t.Fatalf("note: %q", m.note)
 	}
 }
