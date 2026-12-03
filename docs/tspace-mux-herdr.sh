@@ -8,11 +8,13 @@
 #   chmod +x ~/.local/bin/tspace-mux-herdr
 #   tspace config multiplexer herdr
 #
-# Mapping. A tspace session is a herdr *workspace* labelled with the session
-# name, and a tspace window is a *tab* in it labelled with the window name.
-# Every task then shares one herdr server, so herdr's sidebar rolls agent
-# status up per task. The herdr session is whatever the herdr CLI would use:
-# the default one, or HERDR_SESSION.
+# Mapping. A tspace session is a herdr *session*, a server of its own (why:
+# docs/MULTIPLEXERS.md), named after it with TSPACE_HERDR_PREFIX before it:
+# tspace's ~ escape made . and anything else herdr does not allow in a name
+# made _ (tspace@PAY-1 is tspace_PAY-1, tspace@a.b is tspace_a.2eb). A name
+# over herdr's 64 bytes is cut short and ends in a checksum of the whole.
+# Its *workspace* is labelled with the session name, and a tspace window is
+# a *tab* labelled with the window name.
 #
 # Liveness. A herdr pane always starts the user's shell, so the command is
 # typed into that shell and runs through a wrapper that records its pid. The
@@ -30,6 +32,41 @@ shift
 
 die() { echo "tspace-mux-herdr: $*" >&2; exit 1; }
 
+# Whether tspace runs in a pane of this task's own herdr, checked before the
+# variables are pointed at the task's server.
+caller_session=${HERDR_SESSION:-}
+[ "${HERDR_ENV:-}" = 1 ] && in_herdr=1 || in_herdr=
+
+# Every operation but check names the session first: talk to its server. A
+# socket path, set inside a herdr pane, would win over HERDR_SESSION.
+if [ "$op" != check ]; then
+	# tspace escapes everything but [A-Za-z0-9_-] as ~XX, and . is not among
+	# them, so ~ -> . keeps two tasks from sharing a name.
+	HERDR_SESSION=$(printf '%s%s' "${TSPACE_HERDR_PREFIX:-}" "${1:?usage: tspace-mux-herdr $op SESSION ...}" |
+		LC_ALL=C tr '~' . | LC_ALL=C tr -c 'A-Za-z0-9._-' _)
+	# herdr takes 64 bytes, and its socket CONFIG/herdr/sessions/NAME/
+	# herdr-client.sock must fit a Unix socket path (103 bytes on macOS).
+	cfg=${XDG_CONFIG_HOME:-${HOME:-}/.config}
+	max=$((103 - ${#cfg} - 34))
+	[ $max -le 64 ] || max=64
+	[ $max -ge 24 ] || die "herdr's socket path under $cfg would be too long"
+	if [ ${#HERDR_SESSION} -gt $max ]; then
+		sum=$(printf '%s' "$HERDR_SESSION" | cksum | cut -d' ' -f1)
+		HERDR_SESSION=$(printf '%s' "$HERDR_SESSION" | LC_ALL=C cut -c1-$((max - 1 - ${#sum})))-$sum
+	fi
+	export HERDR_SESSION
+	unset HERDR_SOCKET_PATH
+	[ "$caller_session" = "$HERDR_SESSION" ] && own=$in_herdr || own=
+	# Per-window bookkeeping: NAME.pid holds "starting TIME" until the
+	# wrapper writes its pid; NAME.pane holds the pane the command runs in;
+	# NAME.run is the wrapper.
+	base=${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}
+	sd=${base%/}/tspace-herdr-$(id -u)/$HERDR_SESSION
+elif [ -z "$caller_session" ]; then
+	# herdr refuses an empty session name.
+	unset HERDR_SESSION
+fi
+
 # Single-quote a word for the pane's shell. POSIX sh, bash, zsh and fish all
 # read 'it'\''s' as it's.
 q() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
@@ -38,23 +75,20 @@ q() { printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"; }
 # names follow herdr's API schema (checked against 0.9.5).
 h() { herdr "$@"; }
 
-# Per-window bookkeeping: NAME.pid holds "starting TIME" until the wrapper
-# writes its pid; NAME.pane holds the pane the command runs in; NAME.run is the
-# wrapper.
-statedir() {
-	base=${XDG_RUNTIME_DIR:-${TMPDIR:-/tmp}}
-	printf '%s/tspace-herdr-%s/%s/%s' "${base%/}" \
-		"$(id -u)" "${HERDR_SESSION:-default}" "$1"
-}
-
-ws_id() {
-	h workspace list | jq -r --arg l "$1" \
+# The task's workspace, the one labelled with the session name (the user may
+# add others to its server); nothing when the server is not running.
+ws_id() { # SESSION
+	h workspace list 2>/dev/null | jq -r --arg l "$1" \
 		'[.result.workspaces[] | select(.label == $l)][0].workspace_id // empty'
 }
 
 need_ws() {
 	w=$(ws_id "$1")
-	[ -n "$w" ] || die "no session $1"
+	if [ -z "$w" ]; then
+		# Show herdr's own error, if it has one, before ours.
+		h workspace list >/dev/null || :
+		die "no session $1"
+	fi
 	printf '%s' "$w"
 }
 
@@ -77,7 +111,7 @@ panes() {
 
 # The pid a window's command runs as, "starting TIME", or nothing.
 cmd_pid() {
-	f=$(statedir "$1")/$2.pid
+	f=$sd/$1.pid
 	[ -r "$f" ] && cat "$f" || :
 }
 
@@ -86,8 +120,8 @@ cmd_pid() {
 # it can be restarted.
 STARTING_FOR=15
 
-alive() { # SESSION NAME
-	p=$(cmd_pid "$1" "$2")
+alive() { # NAME
+	p=$(cmd_pid "$1")
 	case $p in
 	'') return 1 ;;
 	starting*) [ $(($(date +%s) - ${p#starting })) -lt $STARTING_FOR ] ;;
@@ -95,8 +129,8 @@ alive() { # SESSION NAME
 	esac
 }
 
-# Make sure a server is up: herdr 0.9.5's CLI does not start one, it fails
-# with server_not_running.
+# Make sure the task's server is up: herdr 0.9.5's CLI does not start one, it
+# fails with server_not_running.
 ensure_server() {
 	h workspace list >/dev/null 2>&1 && return
 	# Its own session where possible, so a Ctrl-C meant for tspace can't reach
@@ -114,11 +148,40 @@ ensure_server() {
 	done
 }
 
+# How many workspaces the task's server holds; nothing when it is not running.
+ws_count() {
+	h workspace list 2>/dev/null | jq -r '.result.workspaces | length' 2>/dev/null || :
+}
+
+# Whether a file holds a time less than STARTING_FOR seconds ago.
+recent() {
+	n=$(cat "$1" 2>/dev/null || :)
+	case $n in '' | *[!0-9]*) return 1 ;; esac
+	[ $(($(date +%s) - n)) -lt $STARTING_FOR ]
+}
+
+# End the task: close its workspace W, and the whole server unless the user
+# keeps workspaces of their own in it.
+end_task() { # W
+	if [ "$(ws_count)" -gt 1 ] 2>/dev/null; then
+		h workspace close "$1" >/dev/null 2>&1 || :
+		rm -rf "$sd"
+	else
+		end_server
+	fi
+}
+
+# End the task's server and forget it: its session has nothing left.
+end_server() {
+	herdr session stop "$HERDR_SESSION" >/dev/null 2>&1 || :
+	herdr session delete "$HERDR_SESSION" >/dev/null 2>&1 || :
+	rm -rf "$sd"
+}
+
 # Type the wrapped command into PANE's shell.
-launch() { # SESSION PANE NAME DIR keep|close COMMAND...
-	session=$1 pane=$2 name=$3 dir=${4:-.} keep=$5
-	shift 5
-	sd=$(statedir "$session")
+launch() { # PANE NAME DIR keep|close COMMAND...
+	pane=$1 name=$2 dir=${3:-.} keep=$4
+	shift 4
 	mkdir -p "$sd"
 	echo "starting $(date +%s)" >"$sd/$name.pid"
 	printf '%s' "$pane" >"$sd/$name.pane"
@@ -155,8 +218,15 @@ check)
 	;;
 
 state)
-	w=$(ws_id "$1" 2>/dev/null) || w=
+	w=$(ws_id "$1") || w=
 	if [ -z "$w" ]; then
+		# A server left with no workspace (its last tab exited, or the user
+		# closed it) would never be stopped: tspace stops only a session that
+		# exists. Leave one new-session is starting, and one that holds
+		# workspaces of the user's.
+		if [ "$(ws_count)" = 0 ] && ! recent "$sd/.new"; then
+			end_server
+		fi
 		echo missing
 		exit 0
 	fi
@@ -166,9 +236,9 @@ state)
 	h tab list --workspace "$w" |
 		jq -r '.result.tabs[] | [.label, (.agent_status // "")] | @tsv' |
 		while IFS='	' read -r name status; do
-			if alive "$1" "$name"; then
+			if alive "$name"; then
 				live=live
-				p=$(cmd_pid "$1" "$name")
+				p=$(cmd_pid "$name")
 				case $p in
 				starting*) cmd= ;;
 				*) cmd=$(ps -o comm= -p "$p" 2>/dev/null || :) ;;
@@ -183,15 +253,19 @@ state)
 
 new-session)
 	session=$1 name=$2 dir=$3
+	mkdir -p "$sd"
+	date +%s >"$sd/.new"
 	ensure_server
 	[ -z "$(ws_id "$session")" ] || die "session $session exists"
+	# .new stays until it is stale: a state call may have looked for the
+	# workspace just before it was created.
 	out=$(h workspace create --label "$session" --cwd "${dir:-$PWD}" --no-focus)
 	tab=$(printf '%s' "$out" | jq -r .result.tab.tab_id)
 	pane=$(printf '%s' "$out" | jq -r .result.root_pane.pane_id)
 	h tab rename "$tab" "$name" >/dev/null
 	keep=$4
 	shift 5
-	launch "$session" "$pane" "$name" "$dir" "$keep" "$@"
+	launch "$pane" "$name" "$dir" "$keep" "$@"
 	;;
 
 new-window)
@@ -201,7 +275,7 @@ new-window)
 	[ -z "$(tab_id "$w" "$name")" ] || die "window $name exists"
 	out=$(h tab create --workspace "$w" --label "$name" --cwd "${dir:-$PWD}" --no-focus)
 	pane=$(printf '%s' "$out" | jq -r .result.root_pane.pane_id)
-	launch "$session" "$pane" "$name" "$dir" "$keep" "$@"
+	launch "$pane" "$name" "$dir" "$keep" "$@"
 	;;
 
 respawn)
@@ -209,50 +283,61 @@ respawn)
 	shift 5
 	w=$(need_ws "$session")
 	t=$(need_tab "$w" "$name")
-	! alive "$session" "$name" || die "window $name is still running"
+	! alive "$name" || die "window $name is still running"
 	# The pane the command ran in, if it is still in that tab; else the tab's
 	# first pane.
-	pane=$(cat "$(statedir "$session")/$name.pane" 2>/dev/null || :)
+	pane=$(cat "$sd/$name.pane" 2>/dev/null || :)
 	if [ -z "$pane" ] || ! panes "$w" "$t" | grep -qxF "$pane"; then
 		pane=$(panes "$w" "$t" | head -n 1)
 	fi
 	[ -n "$pane" ] || die "window $name has no pane"
-	launch "$session" "$pane" "$name" "$dir" "$keep" "$@"
+	launch "$pane" "$name" "$dir" "$keep" "$@"
 	;;
 
 stop)
 	w=$(ws_id "$1")
-	[ -n "$w" ] || exit 0
 	# shellcheck disable=SC2046 # pane ids have no spaces
-	interrupt $(panes "$w")
-	h workspace close "$w" >/dev/null 2>&1 || :
-	rm -rf "$(statedir "$1")"
+	if [ -n "$w" ]; then
+		interrupt $(panes "$w")
+		end_task "$w"
+	else
+		end_server
+	fi
 	;;
 
 close)
 	w=$(ws_id "$1")
 	[ -n "$w" ] || exit 0
-	t=$(tab_id "$w" "$2")
-	[ -n "$t" ] || exit 0
+	# The window's tab, and how many tabs there are.
+	tabs=$(h tab list --workspace "$w" | jq -r --arg l "$2" \
+		'([.result.tabs[] | select(.label == $l)][0].tab_id // ""), (.result.tabs | length)')
+	# shellcheck disable=SC2086 # two words, neither with spaces
+	set -- "$1" "$2" $tabs
+	[ $# -eq 4 ] || exit 0
+	t=$3
 	# shellcheck disable=SC2046
 	interrupt $(panes "$w" "$t")
-	# Closing the last tab closes the workspace, which ends the session.
+	if [ "$4" -le 1 ]; then
+		# The last window: the session ends with it.
+		end_task "$w"
+		exit 0
+	fi
 	h tab close "$t" >/dev/null 2>&1 || :
-	rm -f "$(statedir "$1")/$2.pid" "$(statedir "$1")/$2.pane" "$(statedir "$1")/$2.run"
+	rm -f "$sd/$2.pid" "$sd/$2.pane" "$sd/$2.run"
 	;;
 
 attach)
-	w=$(need_ws "$1")
-	h workspace focus "$w" >/dev/null
-	# Inside herdr, focusing is the switch; attaching again would nest.
-	# Checked with one client; with several, which one a focus moves is up to
-	# herdr.
-	[ "${HERDR_ENV:-}" = 1 ] && exit 0
-	exec herdr
+	need_ws "$1" >/dev/null
+	# Already in this task's herdr: nothing to switch.
+	[ -z "$own" ] || exit 0
+	# A client can't move to another server, and herdr refuses to nest.
+	[ -z "$in_herdr" ] || die "this terminal is in another herdr session than $1: attach from a terminal outside herdr"
+	exec herdr --session "$HERDR_SESSION"
 	;;
 
 focus)
-	[ "${HERDR_ENV:-}" = 1 ] || exit 0
+	# Only a client of this task's own server can show its window.
+	[ -n "$own" ] || exit 0
 	w=$(need_ws "$1")
 	t=$(need_tab "$w" "$2")
 	h workspace focus "$w" >/dev/null
@@ -271,7 +356,6 @@ rename)
 	t=$(need_tab "$w" "$2")
 	[ -z "$(tab_id "$w" "$3")" ] || die "window $3 exists"
 	h tab rename "$t" "$3" >/dev/null
-	sd=$(statedir "$1")
 	for ext in pid pane run; do
 		[ ! -e "$sd/$2.$ext" ] || mv "$sd/$2.$ext" "$sd/$3.$ext"
 	done
@@ -279,7 +363,7 @@ rename)
 
 label)
 	# A workspace token, shown where a sidebar row names $title. The label
-	# itself stays the session name, which is how this adapter finds it.
+	# itself stays the session name.
 	w=$(need_ws "$1")
 	h workspace report-metadata "$w" --source tspace --token "title=$2" >/dev/null
 	;;

@@ -122,23 +122,26 @@ chmod +x ~/.local/bin/tspace-mux-herdr
 tspace config multiplexer herdr
 ```
 
-Each task is a herdr workspace named after its session, such as
-`tspace@PAY-142`, and each window a tab in it, so every task shares one herdr
-server and its sidebar. tspace uses herdr's default session, or the one
-`HERDR_SESSION` names, and starts its server when none is running.
+Each task is a herdr session of its own, such as `tspace_PAY-142` for
+`tspace@PAY-142`, started with the task and deleted when it stops, and each
+window a tab in it. herdr's focus belongs to its server, so a server per task
+is what lets attaching one task leave other herdr windows where they are; its
+sidebar shows that task's windows only.
 
 - A herdr pane always runs your shell, so a window's command is typed into it.
   When the command exits, the shell's prompt comes back under its output and
   `tspace status` shows the window as exited.
 - An agent herdr sees as blocked, or done and not yet looked at, shows as
   `bell` in `tspace status`.
-- `tspace attach` from inside herdr switches to the task's workspace instead
-  of starting a second client. With several clients attached, which one moves
-  is herdr's choice.
+- `tspace attach` from inside the task's own herdr session does nothing more;
+  from inside another task's, it fails, since herdr refuses to nest a client:
+  attach from a terminal outside herdr.
 - The task's title is a workspace token named `title`, for a sidebar row that
   shows `$title`.
 - `TSPACE_HERDR_GRACE` sets how many seconds `stop` and `close` wait after
   interrupting a window, 2 by default.
+- `TSPACE_HERDR_PREFIX` starts every herdr session name tspace uses, empty by
+  default.
 
 ## Adding a built-in multiplexer
 
