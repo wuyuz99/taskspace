@@ -448,7 +448,7 @@ func TestTmuxSocketChoosesTheServer(t *testing.T) {
 	if cmds := f.Commands(); len(cmds) != 1 || !strings.HasPrefix(cmds[0], "tmux -S /tmp/tmux-1/work has-session ") {
 		t.Fatalf("commands = %q", cmds)
 	}
-	if got := tmuxArgv("attach-session"); !slices.Equal(got, []string{"tmux", "-S", "/tmp/tmux-1/work", "attach-session"}) {
+	if got := NewTmux(f).argv("attach-session"); !slices.Equal(got, []string{"tmux", "-S", "/tmp/tmux-1/work", "attach-session"}) {
 		t.Fatalf("attach argv = %q", got)
 	}
 }

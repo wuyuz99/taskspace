@@ -21,6 +21,9 @@ type Tmux struct {
 	StopGrace time.Duration
 	// Shell overrides the interactive shell used for agent-less windows.
 	Shell string
+	// Socket is the tmux server's socket, as tmux -S; empty lets tmux choose.
+	// NewTmux takes it from $TSPACE_TMUX_SOCKET.
+	Socket string
 }
 
 // NewTmux returns a tmux runtime.
@@ -28,11 +31,11 @@ func NewTmux(r tsexec.Runner) *Tmux {
 	if r == nil {
 		r = tsexec.Real()
 	}
-	return &Tmux{run: r, StopGrace: 2 * time.Second}
+	return &Tmux{run: r, StopGrace: 2 * time.Second, Socket: os.Getenv(EnvTmuxSocket)}
 }
 
 func (t *Tmux) tmux(ctx context.Context, args ...string) (tsexec.Result, error) {
-	return t.run.Run(tsexec.WithoutRepositoryEnv(ctx), "", tmuxArgv(args...)...)
+	return t.run.Run(tsexec.WithoutRepositoryEnv(ctx), "", t.argv(args...)...)
 }
 
 // EnvTmuxSocket names the socket of the tmux server tspace uses, as tmux -S
@@ -41,12 +44,11 @@ func (t *Tmux) tmux(ctx context.Context, args ...string) (tsexec.Result, error) 
 // $TMUX (see TmuxSocket), for the tab to reach the same server.
 const EnvTmuxSocket = "TSPACE_TMUX_SOCKET"
 
-// tmuxArgv is the tmux command line for args, on $TSPACE_TMUX_SOCKET's
-// server when it is set.
-func tmuxArgv(args ...string) []string {
+// argv is the tmux command line for args, on t.Socket's server when set.
+func (t *Tmux) argv(args ...string) []string {
 	argv := []string{"tmux"}
-	if socket := os.Getenv(EnvTmuxSocket); socket != "" {
-		argv = append(argv, "-S", socket)
+	if t.Socket != "" {
+		argv = append(argv, "-S", t.Socket)
 	}
 	return append(argv, args...)
 }
@@ -394,11 +396,11 @@ func (t *Tmux) Attach(ctx context.Context, session string) error {
 		return missingSession("tmux", session)
 	}
 	t.ensurePicker(ctx)
-	argv := tmuxArgv("attach-session", "-t", target(session))
+	verb := "attach-session"
 	if os.Getenv("TMUX") != "" {
-		argv = tmuxArgv("switch-client", "-t", target(session))
+		verb = "switch-client"
 	}
-	if err := attachTerminal(ctx, argv); err != nil {
+	if err := attachTerminal(ctx, t.argv(verb, "-t", target(session))); err != nil {
 		return fmt.Errorf("attach to %s: %w", session, err)
 	}
 	return nil

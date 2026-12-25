@@ -47,21 +47,17 @@ func (a *App) newTabTerminal() ([]string, error) {
 
 // multiplexerEnv is the environment that chooses which multiplexer, and
 // which of its servers, tspace uses.
-var multiplexerEnv = []string{"TSPACE_MULTIPLEXER", "TMUX_TMPDIR", runtime.EnvTmuxSocket, "ZELLIJ_SOCKET_DIR", "HERDR_SESSION"}
+var multiplexerEnv = []string{"TSPACE_MULTIPLEXER", "TMUX_TMPDIR", "ZELLIJ_SOCKET_DIR", "HERDR_SESSION"}
 
-// multiplexerVars is environ's multiplexerEnv, as NAME=value, for a process
-// outside this multiplexer client to use the same servers. Inside tmux, the
-// server is $TMUX's, which such a process would not have, so it gets that
-// server's socket as $TSPACE_TMUX_SOCKET.
+// multiplexerVars is environ's multiplexerEnv, as NAME=value, plus the tmux
+// server's socket (see runtime.EnvTmuxSocket), for a process outside this
+// multiplexer client to use the same servers.
 func multiplexerVars(environ []string) []string {
 	var vars []string
+	if socket := runtime.TmuxSocket(environ); socket != "" {
+		vars = append(vars, runtime.EnvTmuxSocket+"="+socket)
+	}
 	for _, name := range multiplexerEnv {
-		if name == runtime.EnvTmuxSocket {
-			if socket := runtime.TmuxSocket(environ); socket != "" {
-				vars = append(vars, name+"="+socket)
-			}
-			continue
-		}
 		for _, kv := range environ {
 			if strings.HasPrefix(kv, name+"=") {
 				vars = append(vars, kv)
@@ -218,7 +214,7 @@ func removeStaleLaunchLogs() {
 func newTabEnv(environ []string, root string) []string {
 	drop := []string{"TMUX=", "TMUX_PANE=", "ZELLIJ=", "ZELLIJ_SESSION_NAME=", "ZELLIJ_PANE_ID=",
 		"HERDR_ENV=", "HERDR_WORKSPACE_ID=", "HERDR_TAB_ID=", "HERDR_PANE_ID=",
-		envTask + "=", envWindow + "=", task.EnvLocked + "=", task.EnvRoot + "="}
+		envTask + "=", envWindow + "=", task.EnvLocked + "=", task.EnvRoot + "=", runtime.EnvTmuxSocket + "="}
 	for _, name := range multiplexerEnv {
 		drop = append(drop, name+"=")
 	}
