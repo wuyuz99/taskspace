@@ -178,7 +178,8 @@ func (a *App) launch(ctx context.Context, argv []string) error {
 	out := &launchOutput{}
 	eof := make(chan struct{})
 	go func() {
-		_, _ = io.Copy(out, r)
+		_, _ = io.Copy(out, io.LimitReader(r, launchOutputMax))
+		_, _ = io.Copy(io.Discard, r)
 		_ = r.Close()
 		close(eof)
 	}()
@@ -219,8 +220,8 @@ func (a *App) launch(ctx context.Context, argv []string) error {
 // for a failure's message.
 const launchOutputMax = 64 << 10
 
-// launchOutput is the start of a launched program's output, up to
-// launchOutputMax; the rest is discarded.
+// launchOutput is the start of a launched program's output; launch's reader
+// may still write it while a failure's message reads it.
 type launchOutput struct {
 	mu  sync.Mutex
 	buf []byte
@@ -229,9 +230,7 @@ type launchOutput struct {
 func (o *launchOutput) Write(p []byte) (int, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	if room := launchOutputMax - len(o.buf); room > 0 {
-		o.buf = append(o.buf, p[:min(room, len(p))]...)
-	}
+	o.buf = append(o.buf, p...)
 	return len(p), nil
 }
 
@@ -244,6 +243,9 @@ func (o *launchOutput) String() string {
 // drainArg runs tspace as a drain: it reads its standard input to the end
 // and discards it. Execute handles it before any command.
 const drainArg = "__launch-drain"
+
+// isDrain reports whether this process was started as a drain.
+func isDrain() bool { return len(os.Args) == 2 && os.Args[1] == drainArg }
 
 // drainLaunchOutput hands the read end of a launched program's output pipe to
 // a drain process, which keeps reading it once tspace has exited. launch's own

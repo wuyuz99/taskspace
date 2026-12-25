@@ -22,7 +22,7 @@ func TestMain(m *testing.M) {
 		os.Exit(Execute(context.Background()))
 	}
 	// Or for launch's drain, which Execute would run too.
-	if len(os.Args) == 2 && os.Args[1] == drainArg {
+	if isDrain() {
 		os.Exit(runDrain())
 	}
 	// Or for a launched program that writes for longer than launchWait.

@@ -268,7 +268,7 @@ func (a *App) listed(err error) error {
 
 // Execute builds and runs the command tree.
 func Execute(ctx context.Context) int {
-	if len(os.Args) == 2 && os.Args[1] == drainArg {
+	if isDrain() {
 		return runDrain()
 	}
 	app, err := NewApp()
