@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/wuyuz99/taskspace/internal/fspath"
@@ -39,6 +40,10 @@ type CleanOptions struct {
 	// Remove deletes the record and notes too once the worktrees are gone,
 	// as Delete does.
 	Remove bool
+	// AllWorktrees, with Remove, also removes the worktrees in the task's
+	// directory that it does not record, under the same checks. Their
+	// branches are kept.
+	AllWorktrees bool
 }
 
 // Clean stops the task's session and removes its worktrees, refusing before
@@ -50,6 +55,9 @@ func (s *Service) Clean(ctx context.Context, name string, opts CleanOptions) err
 		return err
 	}
 	defer unlock()
+	if opts.AllWorktrees && !opts.Remove {
+		return fmt.Errorf("--all-worktrees finishes a task, so it needs --rm")
+	}
 	selected := t
 	if len(opts.Repos) > 0 {
 		if opts.Remove {
@@ -66,7 +74,7 @@ func (s *Service) Clean(ctx context.Context, name string, opts CleanOptions) err
 		}
 		selected = &only
 	}
-	if len(t.Repos) == 0 {
+	if len(t.Repos) == 0 && !opts.AllWorktrees {
 		s.report(NoRepositories{Task: t.Name})
 		if !opts.Remove {
 			return nil
@@ -74,12 +82,12 @@ func (s *Service) Clean(ctx context.Context, name string, opts CleanOptions) err
 		if _, err := s.stopForClean(ctx, t); err != nil {
 			return fmt.Errorf("%w; the record of %s is kept", err, t.Name)
 		}
-		return s.finish(t)
+		return s.finish(ctx, t)
 	}
 
 	// The whole plan is made under the lock it is carried out under, so
 	// nothing changes in between.
-	plans, err := s.inspectForClean(ctx, selected, opts.DeleteBranch)
+	plans, err := s.inspectForClean(ctx, selected, opts)
 	if err != nil {
 		return err
 	}
@@ -106,7 +114,7 @@ func (s *Service) Clean(ctx context.Context, name string, opts CleanOptions) err
 	// An agent may have committed, or left changes, as it shut down; what is
 	// removed is decided by what the worktrees hold now, not before the stop.
 	if stopped {
-		if plans, err = s.inspectForClean(ctx, selected, opts.DeleteBranch); err != nil {
+		if plans, err = s.inspectForClean(ctx, selected, opts); err != nil {
 			return err
 		}
 		if blocked := blockers(plans); len(blocked) > 0 && !opts.Force {
@@ -136,6 +144,13 @@ func (s *Service) Clean(ctx context.Context, name string, opts CleanOptions) err
 			s.report(WorktreeRemoved{Repo: p.Name})
 		} else {
 			s.report(NoWorktree{Repo: p.Name})
+		}
+
+		if p.Unrecorded {
+			if opts.DeleteBranch && p.Repo.Branch != "" && !recordsBranch(t, p.Repo) {
+				s.report(BranchKept{Repo: p.Name, Branch: p.Repo.Branch, Reason: "the task does not record it", Path: p.Repo.Path, Orphaned: true})
+			}
+			continue
 		}
 
 		// Branch handling runs even when the worktree was already gone: a
@@ -186,7 +201,7 @@ func (s *Service) Clean(ctx context.Context, name string, opts CleanOptions) err
 
 	s.report(Cleaned{Task: t.Name, Removing: opts.Remove})
 	if opts.Remove {
-		return s.finish(t)
+		return s.finish(ctx, t)
 	}
 	return nil
 }
@@ -214,7 +229,7 @@ func (s *Service) stopForClean(ctx context.Context, t *task.Task) (stopped bool,
 // finish deletes a cleaned task's record and notes, but only if nothing else
 // is left in its directory: a worktree repo rm left behind is work the record
 // is the last pointer to.
-func (s *Service) finish(t *task.Task) error {
+func (s *Service) finish(ctx context.Context, t *task.Task) error {
 	entries, err := os.ReadDir(s.Store.TaskDir(t.Name))
 	if err != nil && !os.IsNotExist(err) {
 		return err
@@ -226,8 +241,13 @@ func (s *Service) finish(t *task.Task) error {
 		}
 	}
 	if len(left) > 0 {
-		return fmt.Errorf("kept the record of %s: %s still holds %s, which clean did not create; remove it, then run: tspace task rm %s",
-			t.Name, s.Store.TaskDir(t.Name), strings.Join(left, ", "), t.Name)
+		// Only a hint, so a directory that cannot be inspected goes without.
+		hint := ""
+		if found, err := s.unrecordedWorktrees(ctx, t); err == nil && len(found) > 0 {
+			hint = fmt.Sprintf("; to remove its worktrees too, run: tspace clean %s --rm --all-worktrees", t.Name)
+		}
+		return fmt.Errorf("kept the record of %s: %s still holds %s, which clean did not create; remove it, then run: tspace task rm %s%s",
+			t.Name, s.Store.TaskDir(t.Name), strings.Join(left, ", "), t.Name, hint)
 	}
 	return s.Delete(t)
 }
@@ -265,61 +285,28 @@ type cleanPlan struct {
 	Present  bool
 	Blockers []string
 	Discard  tsgit.Discardability
+	// Unrecorded is a worktree the task does not record; its branch stays.
+	Unrecorded bool
 }
 
 // inspectForClean gathers the full picture before anything is removed, so
 // that a refusal can list every problem at once rather than failing halfway.
-func (s *Service) inspectForClean(ctx context.Context, t *task.Task, wantBranchInfo bool) ([]cleanPlan, error) {
+func (s *Service) inspectForClean(ctx context.Context, t *task.Task, opts CleanOptions) ([]cleanPlan, error) {
 	var plans []cleanPlan
 
 	for _, name := range t.RepoNames() {
 		r := t.Repos[name]
-		p := cleanPlan{Name: name, Repo: r}
-
-		st, err := s.Git.WorktreeStatus(ctx, r.Worktree)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %w", name, err)
+		excludedBranch := ""
+		if opts.DeleteBranch {
+			excludedBranch = r.Branch
 		}
-		p.Present = st.Exists
-
-		if st.Exists {
-			// A reference is detached, and a commit made in it anyway is
-			// lost with it unless something else points at it.
-			if st.Branch == "" {
-				excludedBranch := ""
-				if wantBranchInfo {
-					excludedBranch = r.Branch
-				}
-				safe, err := s.Git.HeadReferenced(ctx, r.Worktree, excludedBranch)
-				if err != nil {
-					return nil, fmt.Errorf("%s: %w", name, err)
-				}
-				if !safe {
-					p.Blockers = append(p.Blockers, fmt.Sprintf("  %s: detached HEAD has commits not protected by a surviving branch or tag; create a branch at HEAD before cleaning", name))
-				}
-			}
-			if n := st.DirtyCount(); n > 0 {
-				p.Blockers = append(p.Blockers,
-					fmt.Sprintf("  %s: %d uncommitted change%s in %s", name, n, Plural(n), r.Worktree))
-			}
-			if st.Stashes > 0 {
-				p.Blockers = append(p.Blockers,
-					fmt.Sprintf("  %s: %d stash%s on %s", name, st.Stashes, StashPlural(st.Stashes), r.Branch))
-			}
-			// A locked worktree is git's way of saying "someone meant this to
-			// stay"; report it rather than surfacing a raw git failure later.
-			if wt, err := s.Git.FindWorktree(ctx, r.Path, r.Worktree); err == nil && wt != nil && wt.Locked {
-				reason := wt.LockReason
-				if reason == "" {
-					reason = "no reason given"
-				}
-				p.Blockers = append(p.Blockers,
-					fmt.Sprintf("  %s: worktree is locked (%s)", name, reason))
-			}
+		p, err := s.inspectWorktree(ctx, name, r, excludedBranch)
+		if err != nil {
+			return nil, err
 		}
 
 		// A reference has no branch, so nothing of the task's is in one.
-		if wantBranchInfo && !r.Reference {
+		if opts.DeleteBranch && !r.Reference {
 			d, err := s.Git.CanDiscardBranch(ctx, r.Path, r.Branch, r.Base)
 			if err != nil {
 				return nil, fmt.Errorf("%s: %w", name, err)
@@ -328,7 +315,128 @@ func (s *Service) inspectForClean(ctx context.Context, t *task.Task, wantBranchI
 		}
 		plans = append(plans, p)
 	}
-	return plans, nil
+	if !opts.AllWorktrees {
+		return plans, nil
+	}
+
+	found, err := s.unrecordedWorktrees(ctx, t)
+	if err != nil || len(found) == 0 {
+		return plans, err
+	}
+	tasks, err := s.Store.List()
+	if err != nil {
+		return nil, fmt.Errorf("check worktree ownership: %w", err)
+	}
+	// They go first, so that a branch of the task's that one has checked out
+	// is free to be deleted.
+	var extra []cleanPlan
+	for _, u := range found {
+		if owner, repo := worktreeOwner(tasks, u.Worktree); owner != "" {
+			return nil, fmt.Errorf("%s is %s's %s; clean that task, or move the worktree out, first", u.Worktree, owner, repo)
+		}
+		// The branch being deleted in the same repository protects nothing.
+		excludedBranch := ""
+		if opts.DeleteBranch {
+			for _, r := range t.Repos {
+				if fspath.Same(r.Path, u.Path) {
+					excludedBranch = r.Branch
+				}
+			}
+		}
+		p, err := s.inspectWorktree(ctx, filepath.Base(u.Worktree), u, excludedBranch)
+		if err != nil {
+			return nil, err
+		}
+		p.Unrecorded = true
+		extra = append(extra, p)
+	}
+	return append(extra, plans...), nil
+}
+
+// recordsBranch reports whether u's branch is that of one of t's repositories.
+func recordsBranch(t *task.Task, u task.Repo) bool {
+	for _, r := range t.Repos {
+		if r.Branch == u.Branch && fspath.Same(r.Path, u.Path) {
+			return true
+		}
+	}
+	return false
+}
+
+// inspectWorktree finds what removing r's worktree would lose. A detached
+// HEAD is not protected by excludedBranch, which is about to be deleted.
+func (s *Service) inspectWorktree(ctx context.Context, name string, r task.Repo, excludedBranch string) (cleanPlan, error) {
+	p := cleanPlan{Name: name, Repo: r}
+	st, err := s.Git.WorktreeStatus(ctx, r.Worktree)
+	if err != nil {
+		return p, fmt.Errorf("%s: %w", name, err)
+	}
+	p.Present = st.Exists
+	if !st.Exists {
+		return p, nil
+	}
+	// A reference is detached, and a commit made in it anyway is lost with it
+	// unless something else points at it.
+	if st.Branch == "" {
+		safe, err := s.Git.HeadReferenced(ctx, r.Worktree, excludedBranch)
+		if err != nil {
+			return p, fmt.Errorf("%s: %w", name, err)
+		}
+		if !safe {
+			p.Blockers = append(p.Blockers, fmt.Sprintf("  %s: detached HEAD has commits not protected by a surviving branch or tag; create a branch at HEAD before cleaning", name))
+		}
+	}
+	if n := st.DirtyCount(); n > 0 {
+		p.Blockers = append(p.Blockers,
+			fmt.Sprintf("  %s: %d uncommitted change%s in %s", name, n, Plural(n), r.Worktree))
+	}
+	if st.Stashes > 0 {
+		p.Blockers = append(p.Blockers,
+			fmt.Sprintf("  %s: %d stash%s on %s", name, st.Stashes, StashPlural(st.Stashes), r.Branch))
+	}
+	// A locked worktree is git's way of saying "someone meant this to stay";
+	// report it rather than surfacing a raw git failure later.
+	if wt, err := s.Git.FindWorktree(ctx, r.Path, r.Worktree); err == nil && wt != nil && wt.Locked {
+		reason := wt.LockReason
+		if reason == "" {
+			reason = "no reason given"
+		}
+		p.Blockers = append(p.Blockers,
+			fmt.Sprintf("  %s: worktree is locked (%s)", name, reason))
+	}
+	return p, nil
+}
+
+// unrecordedWorktrees finds the linked worktrees directly in t's directory
+// that t does not record: made by hand, or left by repo rm --keep-worktree.
+// Anything else there, a clone of its own included, is not git's to remove
+// and is left out.
+func (s *Service) unrecordedWorktrees(ctx context.Context, t *task.Task) ([]task.Repo, error) {
+	entries, err := os.ReadDir(s.Store.TaskDir(t.Name))
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var found []task.Repo
+	for _, e := range entries {
+		dir := s.Store.WorktreePath(t.Name, e.Name())
+		if !e.IsDir() { // a link is not followed
+			continue
+		}
+		if owner, _ := worktreeOwner([]*task.Task{t}, dir); owner != "" {
+			continue
+		}
+		main, wt, err := s.Git.LinkedWorktree(ctx, dir)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", e.Name(), err)
+		}
+		if wt != nil {
+			found = append(found, task.Repo{Path: main, Branch: wt.Branch, Worktree: dir})
+		}
+	}
+	return found, nil
 }
 
 func blockers(plans []cleanPlan) []string {
