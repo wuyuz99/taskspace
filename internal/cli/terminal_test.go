@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	osexec "os/exec"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -251,5 +252,63 @@ func TestAttachToAStoppedSessionDoesNotSayItIsUp(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), "is up") {
 		t.Fatalf("attach said a stopped session is up: %v", err)
+	}
+}
+
+// A program that writes for longer than launchWait is not waited for, and its
+// writes keep working (#217).
+func TestLaunchLeavesALongRunningProgramWriting(t *testing.T) {
+	h := newHarness(t)
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := filepath.Join(t.TempDir(), "done")
+	t.Setenv("TSPACE_TEST_LAUNCH_WRITER", done)
+	start := time.Now()
+	if err := h.app.launch(t.Context(), []string{self}); err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(start); took > launchWait+time.Second {
+		t.Errorf("launch waited %v", took)
+	}
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		b, err := os.ReadFile(done)
+		if err == nil && len(b) > 0 {
+			if string(b) != "ok" {
+				t.Fatalf("the program's writes failed: %s", b)
+			}
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the program never finished")
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// Once launch hands its pipe to a drain, the drain alone keeps it read: more
+// than a pipe holds can be written with nobody else reading.
+func TestDrainReadsWhatLaunchLeft(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	drainLaunchOutput(r)
+	_ = r.Close()
+	wrote := make(chan error, 1)
+	go func() {
+		_, err := w.Write(make([]byte, 4<<20))
+		_ = w.Close()
+		wrote <- err
+	}()
+	select {
+	case err := <-wrote:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("nothing read the pipe")
 	}
 }

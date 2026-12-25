@@ -268,6 +268,9 @@ func (a *App) listed(err error) error {
 
 // Execute builds and runs the command tree.
 func Execute(ctx context.Context) int {
+	if len(os.Args) == 2 && os.Args[1] == drainArg {
+		return runDrain()
+	}
 	app, err := NewApp()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "tspace: %v\n", err)

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/wuyuz99/taskspace/internal/fspath"
 	"github.com/wuyuz99/taskspace/internal/task"
@@ -19,6 +20,22 @@ func TestMain(m *testing.M) {
 	// Or for tspace itself, for tests that race real processes.
 	if os.Getenv("TSPACE_TEST_CLI") != "" {
 		os.Exit(Execute(context.Background()))
+	}
+	// Or for launch's drain, which Execute would run too.
+	if len(os.Args) == 2 && os.Args[1] == drainArg {
+		os.Exit(runDrain())
+	}
+	// Or for a launched program that writes for longer than launchWait.
+	if done := os.Getenv("TSPACE_TEST_LAUNCH_WRITER"); done != "" {
+		result := "ok"
+		for end := time.Now().Add(launchWait + time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+			if _, err := os.Stdout.WriteString("still writing\n"); err != nil {
+				result = err.Error()
+				break
+			}
+		}
+		_ = os.WriteFile(done, []byte(result), 0o644)
+		os.Exit(0)
 	}
 	if out := os.Getenv("TSPACE_TEST_SHELL_OUT"); out != "" {
 		wd, _ := os.Getwd()

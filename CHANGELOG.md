@@ -84,6 +84,12 @@ upgrade.
   `--new-tab` now attaches to the task on that tmux server, not the default
   one (#218). It gets the server's socket as `TSPACE_TMUX_SOCKET`, which
   tspace also honours when you set it yourself.
+- A terminal or editor command that runs until its window closes, such as
+  `wezterm start`, no longer writes for days into a deleted temp file (#217).
+  tspace reads its output for the first 2 seconds, to report a command that
+  fails at once, and then a small `tspace` process discards the rest until
+  the window closes. No `tspace-launch-*.log` files are left in the temp
+  directory any more.
 
 ## v0.4.0 — 2026-11-07
 
