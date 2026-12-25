@@ -192,10 +192,11 @@ func (a *App) launch(ctx context.Context, argv []string) error {
 	}
 	out := &launchOutput{}
 	eof := make(chan struct{})
+	// The reader leaves closing r to launch: a drain may still be handed r,
+	// and closing it then would race the drain's start.
 	go func() {
 		_, _ = io.Copy(out, io.LimitReader(r, launchOutputMax))
 		_, _ = io.Copy(io.Discard, r)
-		_ = r.Close()
 		close(eof)
 	}()
 	done := make(chan error, 1)
@@ -219,9 +220,11 @@ func (a *App) launch(ctx context.Context, argv []string) error {
 	}
 	select {
 	case <-eof:
+		_ = r.Close()
 	default:
 		// The pipe is still open, so something still writes to it, after
-		// tspace may be gone.
+		// tspace may be gone. r stays open for launch's reader, as long as
+		// tspace runs.
 		drainLaunchOutput(self, r)
 	}
 	if failed != nil {
