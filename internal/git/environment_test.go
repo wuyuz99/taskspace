@@ -22,7 +22,7 @@ func TestRepositoryEnv(t *testing.T) {
 	for _, key := range keys {
 		env = append(env, key+"=poison")
 	}
-	env = append(env, "GIT_EDITOR=:", "GIT_QUARANTINE_PATH=/quarantine", "git_dir=user-variable")
+	env = append(env, "GIT_EDITOR=:", "GIT_QUARANTINE_PATH=/quarantine", "GIT_OPTIONAL_LOCKS=0", "git_dir=user-variable")
 	if runtime.GOOS != "windows" {
 		keep = append(keep, "git_dir=user-variable")
 	}
