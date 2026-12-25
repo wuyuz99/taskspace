@@ -9,6 +9,7 @@ import (
 	"time"
 
 	tsexec "github.com/wuyuz99/taskspace/internal/exec"
+	"github.com/wuyuz99/taskspace/internal/runtime"
 	"github.com/wuyuz99/taskspace/internal/task"
 )
 
@@ -26,6 +27,7 @@ func TestCommandsFromRealPostCommitHook(t *testing.T) {
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	t.Setenv("TMUX_TMPDIR", dir)
 	t.Setenv("TMUX", "")
+	t.Setenv(runtime.EnvTmuxSocket, "")
 	t.Cleanup(func() { exec.Command("tmux", "kill-server").Run() })
 	// The agent exits after recording both the actual Git repository and env.
 	tk.Agent = []string{"sh", "-c", `git rev-parse --show-toplevel > "$HOOK_PROBE/agent-repo"; env > "$HOOK_PROBE/agent-env"; touch "$HOOK_PROBE/done"`}

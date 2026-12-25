@@ -21,6 +21,10 @@ type Tmux struct {
 	StopGrace time.Duration
 	// Shell overrides the interactive shell used for agent-less windows.
 	Shell string
+	// Socket is the tmux server's socket, as tmux -S; empty lets tmux choose.
+	// NewTmux takes it from $TSPACE_TMUX_SOCKET outside tmux; inside, it stays
+	// empty, so tmux uses the client's server and switch-client works.
+	Socket string
 }
 
 // NewTmux returns a tmux runtime.
@@ -28,11 +32,52 @@ func NewTmux(r tsexec.Runner) *Tmux {
 	if r == nil {
 		r = tsexec.Real()
 	}
-	return &Tmux{run: r, StopGrace: 2 * time.Second}
+	t := &Tmux{run: r, StopGrace: 2 * time.Second}
+	// Inside tmux, the client's own server wins: a TSPACE_TMUX_SOCKET handed to
+	// a tab can leak into a tmux started there, and would point elsewhere.
+	if os.Getenv("TMUX") == "" {
+		t.Socket = os.Getenv(EnvTmuxSocket)
+	}
+	return t
 }
 
 func (t *Tmux) tmux(ctx context.Context, args ...string) (tsexec.Result, error) {
-	return t.run.Run(tsexec.WithoutRepositoryEnv(ctx), "", append([]string{"tmux"}, args...)...)
+	return t.run.Run(tsexec.WithoutRepositoryEnv(ctx), "", t.argv(args...)...)
+}
+
+// EnvTmuxSocket names the socket of the tmux server tspace uses, as tmux -S
+// does. Without it tmux chooses: inside tmux, $TMUX's server, else the
+// default one. A new tab runs outside tmux, so tspace sets it there from
+// $TMUX (see TmuxSocket), for the tab to reach the same server.
+const EnvTmuxSocket = "TSPACE_TMUX_SOCKET"
+
+// argv is the tmux command line for args, on t.Socket's server when set.
+func (t *Tmux) argv(args ...string) []string {
+	argv := []string{"tmux"}
+	if t.Socket != "" {
+		argv = append(argv, "-S", t.Socket)
+	}
+	return append(argv, args...)
+}
+
+// TmuxSocket is the socket of the tmux server tspace uses with environ, for
+// a process outside tmux to use the same one: the socket in $TMUX (the
+// client's server wins, as in NewTmux), else $TSPACE_TMUX_SOCKET, else "" for
+// tmux's default.
+func TmuxSocket(environ []string) string {
+	var named string
+	for _, kv := range environ {
+		if v, ok := strings.CutPrefix(kv, "TMUX="); ok && v != "" {
+			// $TMUX is the socket's path, the server's pid and the session's
+			// index, separated by commas.
+			inside, _, _ := strings.Cut(v, ",")
+			return inside
+		}
+		if v, ok := strings.CutPrefix(kv, EnvTmuxSocket+"="); ok {
+			named = v
+		}
+	}
+	return named
 }
 
 // Available implements Runtime.
@@ -360,11 +405,11 @@ func (t *Tmux) Attach(ctx context.Context, session string) error {
 		return missingSession("tmux", session)
 	}
 	t.ensurePicker(ctx)
-	argv := []string{"tmux", "attach-session", "-t", target(session)}
+	verb := "attach-session"
 	if os.Getenv("TMUX") != "" {
-		argv = []string{"tmux", "switch-client", "-t", target(session)}
+		verb = "switch-client"
 	}
-	if err := attachTerminal(ctx, argv); err != nil {
+	if err := attachTerminal(ctx, t.argv(verb, "-t", target(session))); err != nil {
 		return fmt.Errorf("attach to %s: %w", session, err)
 	}
 	return nil

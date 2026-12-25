@@ -80,6 +80,10 @@ upgrade.
 - The AGENT column of `status` and dash, and the default name `tspace window`
   gives, go by what a command started through `env` runs: a saved window of
   `env TERM=xterm-256color lazygit` shows `lazygit`, not `env`.
+- Inside `tmux -L NAME` or `tmux -S PATH`, a tab opened by dash's `t` or
+  `--new-tab` now attaches to the task on that tmux server, not the default
+  one (#218). It gets the server's socket as `TSPACE_TMUX_SOCKET`, which
+  tspace also honours when you set it yourself.
 
 ## v0.4.0 — 2026-11-07
 

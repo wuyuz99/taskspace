@@ -437,3 +437,42 @@ func TestAvailableSaysHowToChooseAnother(t *testing.T) {
 		}
 	}
 }
+
+// $TSPACE_TMUX_SOCKET picks the server for every tmux command (#218).
+func TestTmuxSocketChoosesTheServer(t *testing.T) {
+	t.Setenv(EnvTmuxSocket, "/tmp/tmux-1/work")
+	t.Setenv("TMUX", "") // inside tmux, the client's server would win
+	f := tsexec.NewFake()
+	if _, err := NewTmux(f).HasSession(ctx(), "tspace@PAY-1"); err != nil {
+		t.Fatal(err)
+	}
+	if cmds := f.Commands(); len(cmds) != 1 || !strings.HasPrefix(cmds[0], "tmux -S /tmp/tmux-1/work has-session ") {
+		t.Fatalf("commands = %q", cmds)
+	}
+	if got := NewTmux(f).argv("attach-session"); !slices.Equal(got, []string{"tmux", "-S", "/tmp/tmux-1/work", "attach-session"}) {
+		t.Fatalf("attach argv = %q", got)
+	}
+}
+
+func TestTmuxSocket(t *testing.T) {
+	cases := []struct {
+		environ []string
+		want    string
+	}{
+		{nil, ""},
+		{[]string{"HOME=/h"}, ""},
+		// Inside tmux -L work or -S path, $TMUX names that server's socket.
+		{[]string{"TMUX=/tmp/tmux-1/work,42,0"}, "/tmp/tmux-1/work"},
+		// Outside tmux, the variable names the server.
+		{[]string{EnvTmuxSocket + "=/s"}, "/s"},
+		// Inside, the client's server wins over a leftover variable, whichever
+		// comes first.
+		{[]string{"TMUX=/tmp/tmux-1/default,42,0", EnvTmuxSocket + "=/s"}, "/tmp/tmux-1/default"},
+		{[]string{EnvTmuxSocket + "=/s", "TMUX=/tmp/tmux-1/default,42,0"}, "/tmp/tmux-1/default"},
+	}
+	for _, c := range cases {
+		if got := TmuxSocket(c.environ); got != c.want {
+			t.Errorf("TmuxSocket(%q) = %q, want %q", c.environ, got, c.want)
+		}
+	}
+}

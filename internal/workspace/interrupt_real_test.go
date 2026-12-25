@@ -103,6 +103,7 @@ func TestRealTmuxInterruption(t *testing.T) {
 	}
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	t.Setenv("TMUX_TMPDIR", dir)
+	t.Setenv(runtime.EnvTmuxSocket, "")
 	t.Setenv("TMUX", "")
 	t.Cleanup(func() { osexec.Command("tmux", "kill-server").Run() })
 	rt := runtime.NewTmux(tsexec.Real())

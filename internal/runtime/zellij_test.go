@@ -368,6 +368,8 @@ func TestMain(m *testing.M) {
 	// Tests must not see the zellij session they might be running inside.
 	os.Unsetenv("ZELLIJ")
 	os.Unsetenv("ZELLIJ_SESSION_NAME")
+	// Nor a tmux server named for a new tab, which would beat TMUX_TMPDIR.
+	os.Unsetenv(EnvTmuxSocket)
 	os.Exit(m.Run())
 }
 
