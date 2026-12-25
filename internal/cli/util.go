@@ -2,12 +2,14 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"strings"
 
 	"github.com/mattn/go-isatty"
+	"github.com/wuyuz99/taskspace/internal/runtime"
 	"github.com/wuyuz99/taskspace/internal/workspace"
 )
 
@@ -72,7 +74,8 @@ func isTerminal(w io.Writer) bool {
 // multiplexer's own complaint does not say what to do instead.
 func attachFailed(err error, taskName string) error {
 	// Not isTerminal: /dev/null is a character device too.
-	if err == nil || isatty.IsTerminal(os.Stdin.Fd()) {
+	// A session that isn't there is not up for a script to look at either.
+	if err == nil || errors.Is(err, runtime.ErrNoSession) || isatty.IsTerminal(os.Stdin.Fd()) {
 		return err
 	}
 	return fmt.Errorf("%w\nattaching needs a terminal; the session is up, so from a script use: tspace status %s", err, taskName)

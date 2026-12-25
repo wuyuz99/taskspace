@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/wuyuz99/taskspace/internal/fspath"
+	"github.com/wuyuz99/taskspace/internal/runtime"
 	"github.com/wuyuz99/taskspace/internal/runtime/runtimetest"
 )
 
@@ -229,5 +230,19 @@ func TestDashNewTabWithoutTerminal(t *testing.T) {
 	m = drive(t, m, key("t"))
 	if !m.noteErr || !strings.Contains(m.note, "press enter") || !strings.Contains(m.note, "tspace config terminal") {
 		t.Fatalf("note: %q", m.note)
+	}
+}
+
+// attach without a terminal adds a script line saying the session is up;
+// a session that is not there must not get it.
+func TestAttachToAStoppedSessionDoesNotSayItIsUp(t *testing.T) {
+	h := newHarness(t)
+	tk := h.startedTask(t, "PAY-1")
+	err := h.exec(t, h.app.newAttachCmd(), tk.Name)
+	if !errors.Is(err, runtime.ErrNoSession) {
+		t.Fatalf("attach = %v, want the session reported missing", err)
+	}
+	if strings.Contains(err.Error(), "is up") {
+		t.Fatalf("attach said a stopped session is up: %v", err)
 	}
 }

@@ -51,14 +51,24 @@ upgrade.
   tspace writes the config. `status --json` no longer gives `idle` as a state
   or an agent's name as a source.
 
-## v0.4.0 — 2026-11-07
-
 ### Fixed
 
 - tspace's git commands take no optional locks, so `dash`, `status` and
   `list` inspecting a worktree no longer refresh its index under
   `index.lock` and make a commit by you, lazygit or an agent at the same
   moment fail with `index.lock: File exists`.
+- With the herdr adapter, a task whose herdr server stopped without tspace,
+  as after a reboot, starts again. herdr brought back its old workspace, with
+  nothing running in it, when the server restarted, so `open` and `start`
+  failed with "session exists" while `attach` said there was no session, and
+  only `stop` then `open` got out of it. That leftover is now replaced.
+- `attach` without a terminal no longer adds "the session is up" to the error
+  for a session that isn't running.
+
+## v0.4.0 — 2026-11-07
+
+### Fixed
+
 - The snapshot of what a session runs, and what tspace remembers of unsaved
   windows, are written atomically, so a crash during a write no longer makes
   `start --interrupted` bring back the whole task (#169).

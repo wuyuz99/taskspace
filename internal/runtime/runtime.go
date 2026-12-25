@@ -189,9 +189,13 @@ func attachTerminal(ctx context.Context, argv []string) error {
 	return cmd.Run()
 }
 
+// ErrNoSession ends Attach's error for a session that isn't there, so
+// callers can tell it with errors.Is.
+var ErrNoSession = errors.New("run tspace start first")
+
 // missingSession is Attach's error for a session that isn't there.
 func missingSession(multiplexer, session string) error {
-	return fmt.Errorf("no %s session %q; run tspace start first", multiplexer, session)
+	return fmt.Errorf("no %s session %q; %w", multiplexer, session, ErrNoSession)
 }
 
 // checkOpen refuses to open w unless its session exists and has no window of

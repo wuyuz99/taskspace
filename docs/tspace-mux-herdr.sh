@@ -130,9 +130,11 @@ alive() { # NAME
 }
 
 # Make sure the task's server is up: herdr 0.9.5's CLI does not start one, it
-# fails with server_not_running.
+# fails with server_not_running. Sets started when it had to start one.
+started=
 ensure_server() {
 	h workspace list >/dev/null 2>&1 && return
+	started=1
 	# Its own session where possible, so a Ctrl-C meant for tspace can't reach
 	# it. Started from tspace, its panes inherit tspace's cleaned environment.
 	if command -v setsid >/dev/null; then
@@ -256,7 +258,18 @@ new-session)
 	mkdir -p "$sd"
 	date +%s >"$sd/.new"
 	ensure_server
-	[ -z "$(ws_id "$session")" ] || die "session $session exists"
+	w=$(ws_id "$session")
+	if [ -n "$w" ] && [ -n "$started" ]; then
+		# A server that stopped (a reboot, a crash) comes back with its old
+		# workspaces but none of their commands: state called the session
+		# missing while the server was down, and attach refused it. A
+		# workspace there as soon as this call started the server is that
+		# leftover, and its pid files are not to be trusted: replace it.
+		h workspace close "$w" >/dev/null
+		rm -f "$sd"/*.pid "$sd"/*.pane "$sd"/*.run
+	elif [ -n "$w" ]; then
+		die "session $session exists"
+	fi
 	# .new stays until it is stale: a state call may have looked for the
 	# workspace just before it was created.
 	out=$(h workspace create --label "$session" --cwd "${dir:-$PWD}" --no-focus)

@@ -131,6 +131,42 @@ func TestRealHerdrAdapterConformance(t *testing.T) {
 			t.Errorf("stopped tasks left herdr sessions %q", got)
 		}
 	})
+	// A server that stopped without tspace (a reboot, a crash) restores its
+	// workspaces when it starts again, with nothing running in them. The
+	// session is missing until then, so start must replace that leftover,
+	// not refuse it as existing.
+	t.Run("start after the server stopped", func(t *testing.T) {
+		ctx := context.Background()
+		s := "tspace@hs-r"
+		w := runtime.Window{Name: "root", Dir: t.TempDir(), Command: []string{"sleep", "600"}}
+		if err := a.Start(ctx, s, []runtime.Window{w}); err != nil {
+			t.Fatal(err)
+		}
+		for _, name := range herdrSessions(prefix) {
+			if !strings.HasSuffix(name, "hs-r") {
+				continue
+			}
+			if out, err := exec.Command("herdr", "session", "stop", name).CombinedOutput(); err != nil {
+				t.Fatalf("herdr session stop: %v: %s", err, out)
+			}
+		}
+		if ok, err := a.HasSession(ctx, s); err != nil || ok {
+			t.Fatalf("with its server stopped, HasSession = %v, %v", ok, err)
+		}
+		if err := a.Start(ctx, s, []runtime.Window{w}); err != nil {
+			t.Fatalf("start after the server stopped: %v", err)
+		}
+		st, err := a.State(ctx, s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if p, ok := st.Pane("root"); !ok || p.Dead || len(st.Panes) != 1 {
+			t.Fatalf("after start, panes = %+v", st.Panes)
+		}
+		if err := a.Stop(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+	})
 	var n atomic.Int32
 	runtimetest.Conformance(t, func(*testing.T) runtimetest.Target {
 		return runtimetest.Target{
