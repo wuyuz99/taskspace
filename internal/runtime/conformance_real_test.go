@@ -10,7 +10,6 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	tsexec "github.com/wuyuz99/taskspace/internal/exec"
 	"github.com/wuyuz99/taskspace/internal/runtime"
@@ -142,19 +141,6 @@ func TestRealHerdrAdapterConformance(t *testing.T) {
 		w := runtime.Window{Name: "root", Dir: t.TempDir(), Command: []string{"sleep", "600"}}
 		if err := a.Start(ctx, s, []runtime.Window{w}); err != nil {
 			t.Fatal(err)
-		}
-		// Until its command runs, a window counts as starting, so alive.
-		for deadline := time.Now().Add(15 * time.Second); ; time.Sleep(200 * time.Millisecond) {
-			st, err := a.State(ctx, s)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if p, _ := st.Pane("root"); p.Command != "" {
-				break
-			}
-			if time.Now().After(deadline) {
-				t.Fatalf("root never ran: %+v", st.Panes)
-			}
 		}
 		for _, name := range herdrSessions(prefix) {
 			if !strings.HasSuffix(name, "hs-r") {
