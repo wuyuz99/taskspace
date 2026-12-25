@@ -50,6 +50,8 @@ func TestRealTmuxPickerBinding(t *testing.T) {
 		t.Errorf("picker rows =\n%s\nwant\n%s", got, want)
 	}
 
+	// Newer tmux binds T by default (select-pane -T); free it, as a user would.
+	tmux("unbind-key", "-T", "prefix", "T")
 	tmux("set-option", "-g", pickerKeyOption, "T")
 	tm.ensurePicker(ctx())
 	if _, err := r.Run(ctx(), "", "tmux", "list-keys", "-T", "prefix", "W"); err == nil {
