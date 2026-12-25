@@ -478,3 +478,25 @@ func TestCommitRename(t *testing.T) {
 		t.Fatalf("overwrite: %v", err)
 	}
 }
+
+// A command started through env is labelled with what env runs, as an
+// unsaved window running it is.
+func TestCommandLabelLooksPastEnv(t *testing.T) {
+	for _, c := range []struct {
+		argv []string
+		want string
+	}{
+		{nil, "shell"},
+		{[]string{"lazygit"}, "lazygit"},
+		{[]string{"env", "TERM=xterm-256color", "lazygit"}, "lazygit"},
+		{[]string{"/usr/bin/env", "-u", "GIT_DIR", "-i", "A=1", "B=2", "/opt/bin/claude", "--resume"}, "claude"},
+		{[]string{"env", "--", "codex"}, "codex"},
+		{[]string{"env", "-C", "/tmp", "--unset=X", "npx", "x"}, "npx"},
+		{[]string{"env", "A=1"}, "env"},
+		{[]string{"env"}, "env"},
+	} {
+		if got := CommandLabel(c.argv); got != c.want {
+			t.Errorf("CommandLabel(%q) = %q, want %q", c.argv, got, c.want)
+		}
+	}
+}

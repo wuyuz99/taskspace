@@ -380,7 +380,7 @@ func extraLabel(e status.ExtraStatus) string {
 func extraAgent(e status.ExtraStatus) string {
 	switch {
 	case e.Saved:
-		return task.Repo{Agent: e.Command}.AgentLabel()
+		return task.CommandLabel(e.Command)
 	case e.Running != "":
 		return e.Running
 	}

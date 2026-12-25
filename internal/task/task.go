@@ -81,11 +81,39 @@ type Repo struct {
 }
 
 // AgentLabel renders the agent for display.
-func (r Repo) AgentLabel() string {
-	if len(r.Agent) == 0 {
+func (r Repo) AgentLabel() string { return CommandLabel(r.Agent) }
+
+// CommandLabel names what argv runs, for a table: its program's base name,
+// past a leading env and its options and NAME=VALUE settings, which name
+// nothing the window runs; an empty argv is the user's shell.
+func CommandLabel(argv []string) string {
+	if len(argv) > 0 && filepath.Base(argv[0]) == "env" {
+		rest := argv[1:]
+	options:
+		for len(rest) > 0 {
+			switch a := rest[0]; {
+			case a == "--":
+				rest = rest[1:]
+				break options
+			case a == "-u" || a == "--unset" || a == "-C" || a == "--chdir":
+				rest = rest[min(2, len(rest)):]
+			case strings.HasPrefix(a, "-"):
+				rest = rest[1:]
+			default:
+				break options
+			}
+		}
+		for len(rest) > 0 && strings.Contains(rest[0], "=") {
+			rest = rest[1:]
+		}
+		if len(rest) > 0 {
+			argv = rest
+		}
+	}
+	if len(argv) == 0 {
 		return "shell"
 	}
-	return filepath.Base(r.Agent[0])
+	return filepath.Base(argv[0])
 }
 
 // Window is an extra window saved with a task or a project.
