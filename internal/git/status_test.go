@@ -1,9 +1,11 @@
 package git
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestWorktreeStatusClean(t *testing.T) {
@@ -236,5 +238,49 @@ func TestStatusOnWorktreeCreatedByEnsure(t *testing.T) {
 	}
 	if !st.Dirty() || st.Untracked != 1 {
 		t.Errorf("after adding a file: %+v, want dirty with 1 untracked", st)
+	}
+}
+
+// TestWorktreeStatusTakesNoOptionalLock checks that inspecting a worktree
+// never rewrites its index. A plain `git status` refreshes stale stat data and
+// writes the index under index.lock, which makes a commit by the user, lazygit
+// or an agent at the same moment fail with "index.lock: File exists".
+func TestWorktreeStatusTakesNoOptionalLock(t *testing.T) {
+	g := testGit(t)
+	repo := initRepo(t)
+	index := filepath.Join(repo, ".git", "index")
+	hours := 0
+	stale := func() []byte {
+		t.Helper()
+		// Same content, new mtime: the index's stat data is now out of date.
+		// Each call moves a whole hour on, as git may compare seconds only.
+		hours++
+		later := time.Now().Add(time.Duration(hours) * time.Hour)
+		if err := os.Chtimes(filepath.Join(repo, "README.md"), later, later); err != nil {
+			t.Fatal(err)
+		}
+		before, err := os.ReadFile(index)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return before
+	}
+
+	// Control: without the setting, git does refresh the index here, so the
+	// check below means something.
+	before := stale()
+	runGit(t, repo, "status", "--porcelain")
+	if after, _ := os.ReadFile(index); bytes.Equal(before, after) {
+		t.Skip("this git does not refresh the index on status")
+	}
+
+	before = stale()
+	t.Setenv("GIT_OPTIONAL_LOCKS", "1")
+	st, err := g.WorktreeStatus(ctx(), repo)
+	if err != nil || st.Dirty() {
+		t.Fatalf("status = %+v, %v", st, err)
+	}
+	if after, _ := os.ReadFile(index); !bytes.Equal(before, after) {
+		t.Fatal("WorktreeStatus rewrote the index")
 	}
 }

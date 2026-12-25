@@ -31,8 +31,21 @@ func New(r tsexec.Runner) *Git {
 }
 
 func (g *Git) git(ctx context.Context, dir string, args ...string) (tsexec.Result, error) {
-	ctx = tsexec.WithoutRepositoryEnv(ctx)
+	ctx = tsexec.WithEnv(ctx, gitEnv())
 	return g.run.Run(ctx, dir, append([]string{"git"}, args...)...)
+}
+
+// gitEnv is the environment for every git command tspace runs: this
+// process's, less the repository-local context, and with optional locks off.
+//
+// tspace inspects worktrees in the background (dash, status, list) while the
+// user, lazygit and agents work in them. A plain `git status` refreshes the
+// index and so takes index.lock, and whoever commits at that moment fails with
+// "index.lock: File exists". Nothing tspace does needs an optional lock: the
+// locks a command must take, as for a commit or a worktree change, are
+// unaffected. Set last, it overrides a GIT_OPTIONAL_LOCKS the user exported.
+func gitEnv() []string {
+	return append(tsexec.RepositoryEnv(os.Environ()), "GIT_OPTIONAL_LOCKS=0")
 }
 
 // ok runs a git command and reports whether it exited zero, discarding the
@@ -461,7 +474,7 @@ func (g *Git) FullRefName(ctx context.Context, repo, ref string) (string, error)
 // leaves url out, as it may hold a token.
 func (g *Git) Clone(ctx context.Context, url, dest string, in io.Reader, out io.Writer) error {
 	cmd := osexec.CommandContext(ctx, "git", "clone", "--origin", "origin", "--", url, dest)
-	cmd.Env = tsexec.RepositoryEnv(os.Environ())
+	cmd.Env = gitEnv()
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = in, out, out
 	return cmd.Run()
 }

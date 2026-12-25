@@ -55,6 +55,10 @@ upgrade.
 
 ### Fixed
 
+- tspace's git commands take no optional locks, so `dash`, `status` and
+  `list` inspecting a worktree no longer refresh its index under
+  `index.lock` and make a commit by you, lazygit or an agent at the same
+  moment fail with `index.lock: File exists`.
 - The snapshot of what a session runs, and what tspace remembers of unsaved
   windows, are written atomically, so a crash during a write no longer makes
   `start --interrupted` bring back the whole task (#169).
