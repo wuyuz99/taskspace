@@ -818,3 +818,73 @@ func TestRepoAddToAStoppedTaskSaysStartCreatesTheWorktree(t *testing.T) {
 		t.Fatalf("started %+v", started(h.fake()))
 	}
 }
+
+// A repository repo add cannot start, here for a branch checked out in its
+// own clone, still leaves the running session the root window it now needs.
+func TestRepoAddThatCannotStartStillOpensTheRootWindow(t *testing.T) {
+	h := newHarness(t)
+	other := mkRepo(t)
+	if err := h.exec(t, h.app.newTaskCmd(), "create", "PAY-1", "--repo", "backend="+h.repo); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.exec(t, h.app.newStartCmd(), "PAY-1"); err != nil {
+		t.Fatal(err)
+	}
+	rt := h.fake()
+	if err := h.exec(t, h.app.newRepoCmd(), "add", "PAY-1", other+"@main", "--name", "frontend"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(h.errb.String(), "could not start frontend now") {
+		t.Fatalf("stderr: %s", h.errb.String())
+	}
+	st, err := rt.State(context.Background(), rt.SessionName("PAY-1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := st.Pane(task.RootWindowName); !ok {
+		t.Fatalf("root window not opened: %+v", st.Panes)
+	}
+	if _, ok := st.Pane("frontend"); ok {
+		t.Fatalf("frontend opened without a worktree: %+v", st.Panes)
+	}
+}
+
+// endsAfterFirstCheck is a session that ends once it has been seen running,
+// as one closed while repo add fetched.
+type endsAfterFirstCheck struct {
+	*runtimetest.Fake
+	checks int
+}
+
+func (e *endsAfterFirstCheck) HasSession(ctx context.Context, session string) (bool, error) {
+	e.checks++
+	if e.checks > 1 {
+		return false, nil
+	}
+	return e.Fake.HasSession(ctx, session)
+}
+
+// A session that ended while repo add ran is not started again with only
+// the new repository in it.
+func TestRepoAddDoesNotStartASessionThatEnded(t *testing.T) {
+	h := newHarness(t)
+	other := mkRepo(t)
+	if err := h.exec(t, h.app.newTaskCmd(), "create", "PAY-1", "--repo", "backend="+h.repo); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.exec(t, h.app.newStartCmd(), "PAY-1"); err != nil {
+		t.Fatal(err)
+	}
+	fake := h.fake()
+	fake.ForgetCalls()
+	h.app.Runtime = &endsAfterFirstCheck{Fake: fake}
+	if err := h.exec(t, h.app.newRepoCmd(), "add", "PAY-1", other, "--name", "frontend"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(h.errb.String(), "no longer running") {
+		t.Fatalf("stderr: %s", h.errb.String())
+	}
+	if len(started(fake)) != 0 {
+		t.Fatalf("started %+v", started(fake))
+	}
+}

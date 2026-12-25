@@ -78,11 +78,21 @@ func (s *Service) AttachRepo(ctx context.Context, name, spec string, opts AddRep
 		}
 		return nil
 	}
+	// Adding may have fetched for a while: a session that ended meanwhile is
+	// not to be started again with only this repository in it.
+	if up, err := s.SessionUp(ctx, t.Name); err != nil || !up {
+		s.warnf("%s's session is no longer running; the next tspace start %s starts %s", t.Name, t.Name, repo)
+		return nil
+	}
 	// One launch for both, so the root window is checked as the repository's
 	// is. The repository is added either way, so a failure is only a warning,
 	// as when zellij cannot add a tab to a session no client is attached to.
 	if _, err := s.Start(ctx, t.Name, StartOptions{Restore: &task.Running{Root: openRoot, Repos: []string{repo}}}); err != nil {
 		s.warnf("could not start %s now (%v); the next tspace start %s will", repo, err, t.Name)
+		// Start stops at a worktree it cannot make, before any window.
+		if openRoot && !s.windowOpen(ctx, t.Name, task.RootWindowName) {
+			s.OpenRootWindow(ctx, t)
+		}
 	}
 	return nil
 }
@@ -359,4 +369,14 @@ func ExpandHome(path string) string {
 		return home
 	}
 	return filepath.Join(home, path[2:])
+}
+
+// windowOpen says the task's session has window name, as far as it can tell.
+func (s *Service) windowOpen(ctx context.Context, taskName, name string) bool {
+	st, err := s.Runtime.State(ctx, s.Runtime.SessionName(taskName))
+	if err != nil {
+		return false
+	}
+	_, ok := st.Pane(name)
+	return ok
 }
