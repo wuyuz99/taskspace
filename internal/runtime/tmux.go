@@ -22,7 +22,8 @@ type Tmux struct {
 	// Shell overrides the interactive shell used for agent-less windows.
 	Shell string
 	// Socket is the tmux server's socket, as tmux -S; empty lets tmux choose.
-	// NewTmux takes it from $TSPACE_TMUX_SOCKET.
+	// NewTmux takes it from $TSPACE_TMUX_SOCKET outside tmux; inside, it stays
+	// empty, so tmux uses the client's server and switch-client works.
 	Socket string
 }
 
@@ -31,7 +32,13 @@ func NewTmux(r tsexec.Runner) *Tmux {
 	if r == nil {
 		r = tsexec.Real()
 	}
-	return &Tmux{run: r, StopGrace: 2 * time.Second, Socket: os.Getenv(EnvTmuxSocket)}
+	t := &Tmux{run: r, StopGrace: 2 * time.Second}
+	// Inside tmux, the client's own server wins: a TSPACE_TMUX_SOCKET handed to
+	// a tab can leak into a tmux started there, and would point elsewhere.
+	if os.Getenv("TMUX") == "" {
+		t.Socket = os.Getenv(EnvTmuxSocket)
+	}
+	return t
 }
 
 func (t *Tmux) tmux(ctx context.Context, args ...string) (tsexec.Result, error) {
@@ -54,21 +61,23 @@ func (t *Tmux) argv(args ...string) []string {
 }
 
 // TmuxSocket is the socket of the tmux server tspace uses with environ, for
-// a process outside tmux to use the same one: $TSPACE_TMUX_SOCKET, else the
-// socket in $TMUX, else "" for tmux's default.
+// a process outside tmux to use the same one: the socket in $TMUX (the
+// client's server wins, as in NewTmux), else $TSPACE_TMUX_SOCKET, else "" for
+// tmux's default.
 func TmuxSocket(environ []string) string {
-	var inside string
+	var named string
 	for _, kv := range environ {
-		if v, ok := strings.CutPrefix(kv, EnvTmuxSocket+"="); ok && v != "" {
-			return v
-		}
-		if v, ok := strings.CutPrefix(kv, "TMUX="); ok {
+		if v, ok := strings.CutPrefix(kv, "TMUX="); ok && v != "" {
 			// $TMUX is the socket's path, the server's pid and the session's
 			// index, separated by commas.
-			inside, _, _ = strings.Cut(v, ",")
+			inside, _, _ := strings.Cut(v, ",")
+			return inside
+		}
+		if v, ok := strings.CutPrefix(kv, EnvTmuxSocket+"="); ok {
+			named = v
 		}
 	}
-	return inside
+	return named
 }
 
 // Available implements Runtime.
