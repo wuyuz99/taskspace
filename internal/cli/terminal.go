@@ -163,6 +163,21 @@ func (a *App) launch(ctx context.Context, argv []string) error {
 		return fmt.Errorf("%s not found (%v); change it with tspace config", argv[0], cmd.Err)
 	}
 	cmd.Env = newTabEnv(os.Environ(), a.Store.Root())
+	removeStaleLaunchLogs()
+	// A pipe needs a drain once tspace exits, or a long-running program's next
+	// write kills it (SIGPIPE). Without tspace's own path to start one, the
+	// program writes to the null device instead, and only its exit status is
+	// reported.
+	self, err := os.Executable()
+	if err != nil {
+		cmd.Stdout, cmd.Stderr = nil, nil
+		detach(cmd)
+		if err := cmd.Start(); err != nil {
+			return fmt.Errorf("%s: %w", argv[0], err)
+		}
+		_ = cmd.Process.Release()
+		return nil
+	}
 	r, w, err := os.Pipe()
 	if err != nil {
 		return err
@@ -190,11 +205,14 @@ func (a *App) launch(ctx context.Context, argv []string) error {
 	var failed error
 	select {
 	case failed = <-done:
-		// What it wrote last may still be in the pipe; a process it started
+		// A failure's message may still be in the pipe; a process it started
 		// may hold the pipe open, so this waits only as long as launchWait.
-		select {
-		case <-eof:
-		case <-timeout.C:
+		// A success needs no output, so it returns at once.
+		if failed != nil {
+			select {
+			case <-eof:
+			case <-timeout.C:
+			}
 		}
 	case <-timeout.C:
 	case <-ctx.Done():
@@ -204,7 +222,7 @@ func (a *App) launch(ctx context.Context, argv []string) error {
 	default:
 		// The pipe is still open, so something still writes to it, after
 		// tspace may be gone.
-		drainLaunchOutput(r)
+		drainLaunchOutput(self, r)
 	}
 	if failed != nil {
 		msg := strings.TrimSpace(out.String())
@@ -214,6 +232,21 @@ func (a *App) launch(ctx context.Context, argv []string) error {
 		return fmt.Errorf("%s: %s", argv[0], msg)
 	}
 	return nil
+}
+
+// launchLogPrefix names the output files launch wrote before #217.
+const launchLogPrefix = "tspace-launch-"
+
+// removeStaleLaunchLogs removes output files earlier versions left, an hour
+// old or more, which they could not remove because the program still had them
+// open. Nothing writes them now; this goes once they have had time to go.
+func removeStaleLaunchLogs() {
+	logs, _ := filepath.Glob(filepath.Join(os.TempDir(), launchLogPrefix+"*.log"))
+	for _, p := range logs {
+		if fi, err := os.Stat(p); err == nil && time.Since(fi.ModTime()) > time.Hour {
+			_ = os.Remove(p)
+		}
+	}
 }
 
 // launchOutputMax is how much of a launched program's output launch keeps
@@ -249,16 +282,15 @@ func isDrain() bool { return len(os.Args) == 2 && os.Args[1] == drainArg }
 
 // drainLaunchOutput hands the read end of a launched program's output pipe to
 // a drain process, which keeps reading it once tspace has exited. launch's own
-// reader stays until then; whichever reads, it is discarded. Without a drain,
-// the program's writes would fail once tspace exits, which is the lesser
-// harm, so a drain that cannot start is not an error.
-func drainLaunchOutput(r *os.File) {
-	self, err := os.Executable()
-	if err != nil {
-		return
-	}
+// reader stays until then; whichever reads, it is discarded. launch has found
+// tspace's path first, so a drain that still fails to start is rare; it is not
+// an error, though the program's writes then fail once tspace exits.
+func drainLaunchOutput(self string, r *os.File) {
 	drain := osexec.Command(self, drainArg)
 	drain.Stdin = r
+	// Out of tspace's directory, often a task's worktree, which an open
+	// directory would keep from being removed on Windows.
+	drain.Dir = os.TempDir()
 	detach(drain)
 	if drain.Start() == nil {
 		_ = drain.Process.Release()

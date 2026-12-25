@@ -88,8 +88,8 @@ upgrade.
   `wezterm start`, no longer writes for days into a deleted temp file (#217).
   tspace reads its output for the first 2 seconds, to report a command that
   fails at once, and then a small `tspace` process discards the rest until
-  the window closes. No `tspace-launch-*.log` files are left in the temp
-  directory any more.
+  the window closes. No `tspace-launch-*.log` files are written any more, and
+  ones earlier versions left are removed once an hour old.
 
 ## v0.4.0 — 2026-11-07
 

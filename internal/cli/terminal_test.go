@@ -295,7 +295,11 @@ func TestDrainReadsWhatLaunchLeft(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	drainLaunchOutput(r)
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	drainLaunchOutput(self, r)
 	_ = r.Close()
 	wrote := make(chan error, 1)
 	go func() {
