@@ -51,8 +51,6 @@ upgrade.
   tspace writes the config. `status --json` no longer gives `idle` as a state
   or an agent's name as a source.
 
-## v0.4.0 — 2026-11-07
-
 ### Fixed
 
 - tspace's git commands take no optional locks, so `dash`, `status` and
@@ -66,6 +64,11 @@ upgrade.
   only `stop` then `open` got out of it. That leftover is now replaced.
 - `attach` without a terminal no longer adds "the session is up" to the error
   for a session that isn't running.
+
+## v0.4.0 — 2026-11-07
+
+### Fixed
+
 - The snapshot of what a session runs, and what tspace remembers of unsaved
   windows, are written atomically, so a crash during a write no longer makes
   `start --interrupted` bring back the whole task (#169).
