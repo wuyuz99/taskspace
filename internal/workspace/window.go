@@ -3,7 +3,6 @@ package workspace
 import (
 	"context"
 	"fmt"
-	"path/filepath"
 	"strings"
 
 	"github.com/wuyuz99/taskspace/internal/fspath"
@@ -139,10 +138,7 @@ func (s *Service) OpenWindow(ctx context.Context, name string, o OpenWindowOptio
 			return nil, fmt.Errorf("window %s already exists in %s's session", window, t.Name)
 		}
 	} else {
-		label := "shell"
-		if len(argv) > 0 {
-			label = WindowLabel(filepath.Base(argv[0]))
-		}
+		label := WindowLabel(task.CommandLabel(argv))
 		base := task.ExtraWindowPrefix + place + "-" + label
 		window = base
 		for i := 2; taken(window); i++ {

@@ -107,6 +107,13 @@ func TestWindowOpensBesideExistingWindows(t *testing.T) {
 	if len(opened(rt)) != len(want) {
 		t.Errorf("a refused window was opened: %+v", opened(rt)[len(want):])
 	}
+	// A command started through env is named after what env runs.
+	if err := h.exec(t, h.app.newWindowCmd(), "PAY-9", "backend", "-d", "--", "env", "FOO=1", "lazygit"); err != nil {
+		t.Fatal(err)
+	}
+	if got := opened(rt)[len(opened(rt))-1].Name; got != "_backend-lazygit" {
+		t.Errorf("env window named %q, want _backend-lazygit", got)
+	}
 }
 
 func TestWindowAgentNeedsOne(t *testing.T) {

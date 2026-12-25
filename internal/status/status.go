@@ -280,7 +280,7 @@ func (a *Aggregator) task(ctx context.Context, t *task.Task, known map[string]ru
 				return
 			}
 			agent := t.RepoAgent(name)
-			rows[i].Agent = task.Repo{Agent: agent}.AgentLabel()
+			rows[i].Agent = task.CommandLabel(agent)
 			rows[i].Signal = signal(name)
 			rows[i].Pane = a.livePane(sess, name, runtimeUnknown)
 			rows[i].Report = report(rows[i].Signal, rows[i].Runtime, rows[i].Pane, len(agent) > 0, now)
