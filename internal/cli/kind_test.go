@@ -104,3 +104,31 @@ func TestDashGroupsByKind(t *testing.T) {
 		t.Fatalf("view:\n%s", v)
 	}
 }
+
+// Deleting a task leaves the cursor on the one below it, though the names of
+// tasks grouped by kind are not in order, and on the last after the last.
+func TestDashDeleteFollowsKindOrder(t *testing.T) {
+	h := newHarness(t)
+	for _, c := range [][]string{{"A-1"}, {"B-1", "--kind", "review"}, {"C-1", "--kind", "bug"}, {"D-1", "--kind", "review"}} {
+		if err := h.exec(t, h.app.newTaskCmd(), append([]string{"create"}, c...)...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m := newDashModel(t.Context(), h.app, time.Second)
+	m = drive(t, m, dashDataMsg(h.app.dashLoad(t.Context()))) // C-1 B-1 D-1 A-1
+	for _, step := range []struct{ gone, want string }{{"C-1", "B-1"}, {"A-1", "D-1"}} {
+		for i, r := range m.data.Rows {
+			if r.Task == step.gone {
+				m.cursor = i
+			}
+		}
+		if err := h.exec(t, h.app.newTaskCmd(), "rm", step.gone); err != nil {
+			t.Fatal(err)
+		}
+		m.gone = step.gone
+		m = drive(t, m, dashDataMsg(h.app.dashLoad(t.Context())))
+		if r, _ := m.selected(); r.Task != step.want {
+			t.Errorf("after deleting %s the cursor is on %s, want %s", step.gone, r.Task, step.want)
+		}
+	}
+}

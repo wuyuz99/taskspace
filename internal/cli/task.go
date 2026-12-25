@@ -219,9 +219,11 @@ func (a *App) newTaskListCmd() *cobra.Command {
 			if err := a.listed(err); err != nil {
 				return err
 			}
-			if cmd.Flags().Changed("kind") {
+			byKind := cmd.Flags().Changed("kind")
+			kind = strings.TrimSpace(kind)
+			if byKind {
 				tasks = slices.DeleteFunc(tasks, func(t *task.Task) bool {
-					return !strings.EqualFold(t.Kind, strings.TrimSpace(kind))
+					return task.CompareKind(t.Kind, kind) != 0
 				})
 			}
 			if asJSON {
@@ -231,16 +233,15 @@ func (a *App) newTaskListCmd() *cobra.Command {
 				}
 				return a.printJSON(out)
 			}
-			switch {
-			case len(tasks) > 0:
-			case cmd.Flags().Changed("kind") && kind == "":
-				a.printf("every task has a kind\n")
-				return nil
-			case cmd.Flags().Changed("kind"):
-				a.printf("no task is of kind %s\n", oneLine(kind))
-				return nil
-			default:
-				a.printf("no tasks yet; create one with: tspace task create NAME\n")
+			if len(tasks) == 0 {
+				switch {
+				case byKind && kind == "":
+					a.printf("no task is without a kind\n")
+				case byKind:
+					a.printf("no task is of kind %s\n", oneLine(kind))
+				default:
+					a.printf("no tasks yet; create one with: tspace task create NAME\n")
+				}
 				return nil
 			}
 
