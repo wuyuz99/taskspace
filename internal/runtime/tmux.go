@@ -118,6 +118,7 @@ func (t *Tmux) Start(ctx context.Context, session string, windows []Window) erro
 			return err
 		}
 	}
+	t.ensurePicker(ctx)
 	return nil
 }
 
@@ -355,6 +356,7 @@ func (t *Tmux) Attach(ctx context.Context, session string) error {
 	if !exists {
 		return missingSession("tmux", session)
 	}
+	t.ensurePicker(ctx)
 	argv := []string{"tmux", "attach-session", "-t", target(session)}
 	if os.Getenv("TMUX") != "" {
 		argv = []string{"tmux", "switch-client", "-t", target(session)}

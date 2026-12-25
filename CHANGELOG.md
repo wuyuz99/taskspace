@@ -7,6 +7,13 @@ upgrade.
 
 ### Added
 
+- **Ctrl-b W picks any task's window** on tmux: tspace binds tmux's tree
+  mode, filtered to tspace's sessions, so every task's windows (extra
+  windows and split panes included) are listed by task with its title, and
+  your other sessions are left out. It is bound when a task starts or is
+  attached, never over a key you bound yourself; `set -g @tspace_picker_key
+  KEY` in your tmux configuration chooses another key, or `none` for none.
+  See [task window navigation](docs/TMUX_NAVIGATION.md).
 - Reference repositories: `tspace repo add TASK REPO --ref`, `task create
   --ref` and a pick in dash's create form add a repository the task only
   reads (#95). It is checked out at its base, detached, with its files

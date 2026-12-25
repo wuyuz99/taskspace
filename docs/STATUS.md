@@ -329,7 +329,7 @@ command it was opened with, and `W` saves an open one as it stands (`tspace
 window TASK --save _NAME`). A closed saved window stays saved and comes back
 on the next start; `tspace window TASK --forget NAME` drops it.
 
-For moving between a task's windows once inside it, see
+For jumping to any task's window from inside tmux (Ctrl-b W), see
 [Task window navigation](TMUX_NAVIGATION.md).
 
 The mouse wheel moves the selection one row per step. dash takes mouse input

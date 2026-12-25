@@ -4,61 +4,67 @@
 
 One tspace task is a tmux **session**. Its repository terminals, `_root`, and
 extra `_NAME` terminals are **windows**. If you split a window, those subdivisions
-are panes. The default Ctrl-b w picker includes windows from every session;
-with ten tasks, it is easy to lose the task boundary.
+are panes. Every task shares your tmux server, so with ten tasks there are ten
+`api` windows, and tmux's own Ctrl-b w picker mixes them with your other sessions.
 
-For a picker restricted to the session you are in, optionally add this binding
-to your tmux configuration. Uppercase W is separate from the default lowercase w:
+## The window picker: Ctrl-b W
+
+Press **Ctrl-b W** (uppercase) for a picker of every task's windows, grouped by
+task, with each task's name and title beside it. Your other tmux sessions are
+left out. The window you are in is selected. Move with the arrow keys and press Enter,
+or press the key shown beside a row, to go there; this switches the client and
+does not nest tmux. Right expands a window to its panes; q cancels. The picker works while an
+agent occupies the pane: tmux handles the prefix, so nothing is typed into the agent.
+
+tspace binds the key itself each time it starts or attaches a task. A tmux
+binding belongs to the server, so after a server restart the key comes back
+with your next `tspace start` or `tspace attach`. A key you have already bound
+to something else is left alone. To choose another key, or none, set an option
+in your tmux configuration:
 
 ```tmux
-bind-key W run-shell "tmux -S '#{socket_path}' choose-tree -w -t '#{pane_id}' -f '##{==:##{session_id},#{session_id}}'"
+set -g @tspace_picker_key T      # Ctrl-b T instead
+set -g @tspace_picker_key none   # no binding
 ```
 
-Reload your configuration yourself when ready. tspace does not install bindings.
-Use Ctrl-b W, choose `backend` or `_logs`, and press Enter. Right expands a window
-to its panes; q cancels. The picker operates while an agent occupies the pane:
-the prefix is handled by tmux, without typing into the agent.
+If you added the per-task picker that earlier versions of this page suggested,
+it keeps Ctrl-b W. Remove it from your configuration and unbind it
+(`tmux unbind-key W`) to get the picker of all tasks, or set
+`@tspace_picker_key` to another key to keep both.
 
-For a deliberate switch **between tasks**, use the default Ctrl-b s. It starts
-with sessions collapsed. Select `tspace@OTHER` and press Enter to switch the
-existing client; this does not nest tmux. This picker also includes non-tspace
-sessions. Use `tspace dash` when you need task status or want to start a stopped
-task, which has no live session to select.
+The picker shows windows that are running. A stopped task has no windows; start
+it from `tspace dash`, which also shows each task's status. Ctrl-b s, tmux's
+session picker, still lists every session, tspace's and yours.
 
-The binding captures the invoking session ID before evaluating each picker
-candidate. It does not trust `TSPACE_TASK`, a current working directory, or a
-root inherited from another process. The doubled hashes defer the candidate
-expression until the picker runs; single quotes protect tmux's `$N` session
-IDs from the shell. Keep those quotes. A custom socket path containing a single
-quote needs appropriate shell quoting.
+## How it works
 
-## Investigation and verification
+The binding is tmux's tree mode, filtered to the sessions tspace names
+`tspace@...`:
 
-Verified on tmux 3.4 under WSL, using an isolated server with the default
-bindings, ten sessions and three windows each (`_root`, `backend`, `_logs`).
-The foreground process was `sleep`, so navigation did not depend on a shell
-prompt. `scripts/check-tmux-navigation.py` repeats the check using a terminal:
+```tmux
+bind-key -T prefix W choose-tree -Zw -f "#{m:tspace@*,#{session_name}}" \
+  -F "#{?pane_format,#{pane_current_command},#{?window_format,#{window_name}#{window_flags},#{@tspace_label}}}"
+```
+
+Tree mode already includes extra windows and split panes, which `tspace dash`
+does not list, so no new interface is needed. Tasks from another tspace state
+root (`TSPACE_ROOT`) on the same tmux server are listed too: the filter knows
+sessions only by name.
+
+These bindings are tmux's. zellij and adapters such as herdr keep key bindings
+in their own configuration, so tspace does not add one there.
+
+## Verification
+
+`TestRealTmuxPickerBinding` starts tasks on a private tmux server and checks
+that the binding is installed, that its filter keeps every task's windows and
+no others, and that a key you bound is kept. `scripts/check-tmux-navigation.py`
+drives the binding from a terminal: ten tasks and one other session, Ctrl-b W,
+q to cancel, and Enter on another task's window.
 
 ```sh
 python3 scripts/check-tmux-navigation.py
 ```
 
-The scoped picker excludes the other nine tasks, includes extra windows, and
-q leaves the original window and process intact. The exact binding is tested
-as Ctrl-b W input. Ctrl-b s displays all ten tasks. Identity comes from tmux,
-so a separate tspace state root does not affect this within-session lookup.
-
-This is smaller than adding another task picker: native tree mode already
-includes extra windows and split panes that the dashboard does not display.
-A dashboard popup would add lifecycle/status controls but would need its own
-extra-window rows, focus/cancel behavior and popup compatibility. Keep that as
-a separate feature if native navigation proves insufficient. No new UI is
-needed for the reported within-task navigation problem.
-
-The native picker shows live runtime objects; it does not resume a stopped
-task. A window that disappears cannot be selected; reopen it with tspace. The
-automated check covers scope and cancel, not every race with concurrent window
-closure. These bindings are tmux-specific; they do not configure Zellij.
-
-The options and tree-mode behavior are described in the
-[tmux manual](https://man.openbsd.org/tmux.1#choose-tree).
+Verified on tmux 3.4 under WSL. The options and tree-mode behaviour are described
+in the [tmux manual](https://man.openbsd.org/tmux.1#choose-tree).
