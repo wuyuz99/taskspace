@@ -290,3 +290,74 @@ func gitCmd(dir string, args ...string) *osexec.Cmd {
 	cmd.Dir = dir
 	return cmd
 }
+
+// After a git switch in the worktree, start says how to keep the branch, and
+// repo update --branch makes it the task's branch without renaming anything.
+func TestRepoUpdateAdoptsTheBranchTheWorktreeIsOn(t *testing.T) {
+	h := newHarness(t)
+	gitIdentity(t)
+	if err := h.exec(t, h.app.newTaskCmd(), "create", "PAY-1", "--repo", "backend="+h.repo); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.exec(t, h.app.newStartCmd(), "PAY-1", "--no-runtime"); err != nil {
+		t.Fatal(err)
+	}
+	r := h.load(t, "PAY-1").Repos["backend"]
+	gitIn(t, r.Worktree, "switch", "-q", "-c", "feature/x")
+	commitFile(t, r.Worktree, "x.txt", "x\n", "on feature/x")
+
+	err := h.exec(t, h.app.newStartCmd(), "PAY-1", "--no-runtime")
+	if err == nil || !strings.Contains(err.Error(), "tspace repo update PAY-1 backend --branch feature/x") {
+		t.Fatalf("start after a switch = %v, want it to name repo update", err)
+	}
+	// --rebase does not ride along: the branch it would move is not yet the task's.
+	gitIn(t, h.repo, "branch", "release", "main")
+	if err := h.exec(t, h.app.newRepoCmd(), "update", "PAY-1", "backend", "--branch", "feature/x", "--base", "release", "--rebase"); err == nil ||
+		!strings.Contains(err.Error(), "then rebase it") {
+		t.Fatalf("adopt with --rebase = %v", err)
+	}
+	// Another branch than the one checked out is still a rename, and refused.
+	gitIn(t, h.repo, "branch", "other", "main")
+	if err := h.exec(t, h.app.newRepoCmd(), "update", "PAY-1", "backend", "--branch", "other"); err == nil ||
+		!strings.Contains(err.Error(), "--branch feature/x") {
+		t.Fatalf("rename while on another branch = %v", err)
+	}
+
+	// The base, which clean --delete-branch could then delete, is not taken.
+	gitIn(t, r.Worktree, "switch", "-q", "--detach")
+	gitIn(t, h.repo, "switch", "-q", "--detach")
+	gitIn(t, r.Worktree, "switch", "-q", "main")
+	if err := h.exec(t, h.app.newRepoCmd(), "update", "PAY-1", "backend", "--branch", "main"); err == nil ||
+		!strings.Contains(err.Error(), "compared with") {
+		t.Fatalf("adopting the base = %v", err)
+	}
+	// Nor is a branch another task records.
+	if err := h.exec(t, h.app.newTaskCmd(), "create", "PAY-2", "--repo", "backend="+h.repo+"@feature/x"); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, r.Worktree, "switch", "-q", "feature/x")
+	if err := h.exec(t, h.app.newRepoCmd(), "update", "PAY-1", "backend", "--branch", "feature/x"); err == nil ||
+		!strings.Contains(err.Error(), "recorded by PAY-2") {
+		t.Fatalf("adopting another task's branch = %v", err)
+	}
+	if err := h.exec(t, h.app.newTaskCmd(), "rm", "PAY-2"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := h.exec(t, h.app.newRepoCmd(), "update", "PAY-1", "backend", "--branch", "feature/x"); err != nil {
+		t.Fatal(err)
+	}
+	got := h.load(t, "PAY-1").Repos["backend"]
+	if got.Branch != "feature/x" || got.Base != r.Base || !got.BaseAssumed {
+		t.Fatalf("recorded branch %q base %q assumed %v, want feature/x and %q, assumed", got.Branch, got.Base, got.BaseAssumed, r.Base)
+	}
+	if gitIn(t, h.repo, "branch", "--list", "agent/PAY-1") == "" {
+		t.Fatal("adopting deleted or renamed the old branch")
+	}
+	if !strings.Contains(h.out.String(), "as checked out in its worktree") {
+		t.Fatalf("out: %s", h.out.String())
+	}
+	if err := h.exec(t, h.app.newStartCmd(), "PAY-1", "--no-runtime"); err != nil {
+		t.Fatalf("start after adopting: %v", err)
+	}
+}

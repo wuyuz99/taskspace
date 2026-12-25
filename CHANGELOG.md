@@ -69,6 +69,10 @@ upgrade.
   worktree path that did not exist until the next `start`, while opening only
   the root window. On a stopped task, the path is marked as created when the
   task starts.
+- After a `git switch` in a task's worktree, `repo update TASK REPO --branch
+  BRANCH` makes the branch it is on the task's branch, renaming nothing, and
+  `start`, which refuses a worktree on another branch, says so. Before,
+  `repo update` refused too, and only switching back got the task going.
 
 ## v0.4.0 — 2026-11-07
 

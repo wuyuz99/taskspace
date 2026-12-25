@@ -37,7 +37,9 @@ func (a *App) newRepoUpdateCmd() *cobra.Command {
 			"the task's agent; --shell refuses, since the task would have no agent\n" +
 			"left (tspace task update TASK --shell drops it on purpose).\n\n" +
 			"--branch renames the task's branch, checked out in the worktree if there\n" +
-			"is one; it never takes over a branch that already exists. --base changes\n" +
+			"is one; it never takes over a branch that already exists, except the one\n" +
+			"the worktree is on after a git switch there, which it makes the task's\n" +
+			"branch, renaming nothing and leaving the old branch as it was. --base changes\n" +
 			"what the branch is compared with, for status and clean, and what start\n" +
 			"creates it from; the branch itself stays where it is unless --rebase,\n" +
 			"which moves its commits from the old base onto the new one. A rebase that\n" +
@@ -107,7 +109,7 @@ func (a *App) newRepoUpdateCmd() *cobra.Command {
 	cmd.Flags().BoolVar(&shell, "shell", false, "clear the agent command and use the default shell")
 	resume.flags(cmd, true)
 	cmd.Flags().StringVar(&hook, "post-create", "", "replace the setup hook; an empty value clears it")
-	cmd.Flags().StringVar(&branch, "branch", "", "rename the task's branch")
+	cmd.Flags().StringVar(&branch, "branch", "", "rename the task's branch, or adopt the one its worktree is on")
 	cmd.Flags().StringVar(&base, "base", "", "compare the branch with, and create it from, this ref instead")
 	cmd.Flags().BoolVar(&rebase, "rebase", false, "with --base, move the branch's commits from the old base onto the new one")
 	return cmd
