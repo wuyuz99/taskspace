@@ -6,7 +6,10 @@ import (
 	tsexec "github.com/wuyuz99/taskspace/internal/exec"
 )
 
-const unboundW = "list-keys -T prefix W"
+const (
+	readPickerOptions = "show-options -gq " + pickerKeyOption + " ; show-options -gq " + pickerBoundOption
+	unboundW          = "list-keys -T prefix W"
+)
 
 func TestStartBindsTheCrossTaskPickerToAFreeKey(t *testing.T) {
 	f := tsexec.NewFake()
@@ -15,9 +18,18 @@ func TestStartBindsTheCrossTaskPickerToAFreeKey(t *testing.T) {
 	if err := NewTmux(f).Start(ctx(), "tspace@t", []Window{{Name: "_root"}}); err != nil {
 		t.Fatalf("Start: %v", err)
 	}
-	want := "tmux bind-key -T prefix W choose-tree -Zw -f #{m:tspace@*,#{session_name}} -F " + pickerFormat
-	if !f.Ran(want) {
-		t.Errorf("commands = %v, want %q", f.Commands(), want)
+	want := "tmux bind-key -T prefix W choose-tree -Zw -f " + pickerFilter + " -F " + pickerFormat
+	if !f.Ran(want) || !f.Ran("set-option -g "+pickerBoundOption+" W") {
+		t.Errorf("commands = %v, want %q and the key recorded", f.Commands(), want)
+	}
+}
+
+func TestPickerAlreadyBoundCostsOneCall(t *testing.T) {
+	f := tsexec.NewFake()
+	f.RespondOut(readPickerOptions, pickerBoundOption+" W\n")
+	NewTmux(f).ensurePicker(ctx())
+	if n := len(f.Commands()); n != 1 {
+		t.Errorf("commands = %v, want only the options read", f.Commands())
 	}
 }
 
@@ -30,39 +42,38 @@ func TestPickerKeepsTheUsersOwnBinding(t *testing.T) {
 	}
 }
 
-func TestPickerRebindsItsOwnBinding(t *testing.T) {
+func TestPickerTakesOverAnUnmarkedBindingOfItsOwn(t *testing.T) {
 	f := tsexec.NewFake()
-	f.RespondOut(unboundW, `bind-key -T prefix W choose-tree -Zw -f "#{m:tspace@*,#{session_name}}"`+"\n")
+	f.RespondOut(unboundW, `bind-key -T prefix W choose-tree -Zw -f "`+pickerFilter+`"`+"\n")
 	NewTmux(f).ensurePicker(ctx())
 	if !f.Ran("bind-key -T prefix W choose-tree") {
-		t.Errorf("commands = %v, want tspace's binding refreshed", f.Commands())
+		t.Errorf("commands = %v, want an earlier tspace's binding refreshed", f.Commands())
 	}
 }
 
 func TestPickerKeyOption(t *testing.T) {
 	f := tsexec.NewFake()
-	f.RespondOut("show-options -gqv @tspace_picker_key", "T\n")
+	f.RespondOut(readPickerOptions, pickerKeyOption+" T\n"+pickerBoundOption+" W\n")
 	f.Fail("list-keys -T prefix T", "unknown key: T", 1)
 	NewTmux(f).ensurePicker(ctx())
-	if !f.Ran("bind-key -T prefix T choose-tree") || f.Ran(unboundW) {
-		t.Errorf("commands = %v, want the picker on T", f.Commands())
+	if !f.Ran("unbind-key -T prefix W") || !f.Ran("bind-key -T prefix T choose-tree") {
+		t.Errorf("commands = %v, want the picker moved from W to T", f.Commands())
 	}
 
-	for _, off := range []string{"none", "off"} {
-		f := tsexec.NewFake()
-		f.RespondOut("show-options -gqv @tspace_picker_key", off+"\n")
-		NewTmux(f).ensurePicker(ctx())
-		if f.Ran("list-keys") || f.Ran("bind-key") {
-			t.Errorf("%s: commands = %v, want no binding", off, f.Commands())
-		}
+	f = tsexec.NewFake()
+	f.RespondOut(readPickerOptions, pickerKeyOption+" none\n"+pickerBoundOption+" W\n")
+	NewTmux(f).ensurePicker(ctx())
+	if !f.Ran("unbind-key -T prefix W") || f.Ran("list-keys") || f.Ran("tmux bind-key") {
+		t.Errorf("commands = %v, want the picker removed and nothing bound", f.Commands())
 	}
 }
 
 func TestPickerIgnoresFailures(t *testing.T) {
 	f := tsexec.NewFake()
 	f.Fail(unboundW, "no server running on /tmp/x", 1)
+	f.Fail("bind-key", "no server running on /tmp/x", 1)
 	NewTmux(f).ensurePicker(ctx())
-	if f.Ran("bind-key") {
-		t.Errorf("commands = %v, want nothing bound when tmux fails otherwise", f.Commands())
+	if f.Ran("set-option") {
+		t.Errorf("commands = %v, want nothing recorded when tmux fails", f.Commands())
 	}
 }

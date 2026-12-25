@@ -258,6 +258,9 @@ func (t *Tmux) RenameWindow(ctx context.Context, session, from, to string) error
 // status line; a status line of the user's own is theirs to arrange.
 var tmuxDefaultStatusLeft = []string{"[#S] ", "[#{session_name}] "}
 
+// labelOption holds a session's label, for the status line and the picker.
+const labelOption = "@tspace_label"
+
 // SetLabel implements Runtime. The label is kept in the session's
 // @tspace_label option, with '#' doubled so the status line shows it as
 // written: a title is text, never a style or a command. Where status-left is
@@ -267,7 +270,7 @@ func (t *Tmux) SetLabel(ctx context.Context, session, label string) error {
 	// set-option resolves "=NAME" as a pane and does not find it; "=NAME:"
 	// is the session, matched exactly.
 	at := target(session) + ":"
-	if _, err := t.tmux(ctx, "set-option", "-t", at, "@tspace_label", strings.ReplaceAll(label, "#", "##")); err != nil {
+	if _, err := t.tmux(ctx, "set-option", "-t", at, labelOption, strings.ReplaceAll(label, "#", "##")); err != nil {
 		return fmt.Errorf("label %s: %w", session, err)
 	}
 	res, err := t.tmux(ctx, "show-options", "-gv", "status-left")
@@ -277,7 +280,7 @@ func (t *Tmux) SetLabel(ctx context.Context, session, label string) error {
 	if !slices.Contains(tmuxDefaultStatusLeft, strings.TrimSuffix(res.Stdout, "\n")) {
 		return nil
 	}
-	if _, err := t.tmux(ctx, "set-option", "-t", at, "status-left", "[#{@tspace_label}] "); err != nil {
+	if _, err := t.tmux(ctx, "set-option", "-t", at, "status-left", "[#{"+labelOption+"}] "); err != nil {
 		return fmt.Errorf("label %s: %w", session, err)
 	}
 	// tmux cuts status-left at 10 columns by default, less than most labels.

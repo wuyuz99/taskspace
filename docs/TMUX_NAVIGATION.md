@@ -38,13 +38,10 @@ session picker, still lists every session, tspace's and yours.
 
 ## How it works
 
-The binding is tmux's tree mode, filtered to the sessions tspace names
-`tspace@...`:
-
-```tmux
-bind-key -T prefix W choose-tree -Zw -f "#{m:tspace@*,#{session_name}}" \
-  -F "#{?pane_format,#{pane_current_command},#{?window_format,#{window_name}#{window_flags},#{@tspace_label}}}"
-```
+The binding is tmux's tree mode (`choose-tree`), filtered to the sessions
+tspace names `tspace@...` and labelled with each task's title. tspace records
+the key it bound in the server option `@tspace_picker_bound`, so a changed
+`@tspace_picker_key`, or `none`, takes effect at the next start or attach.
 
 Tree mode already includes extra windows and split panes, which `tspace dash`
 does not list, so no new interface is needed. Tasks from another tspace state
@@ -54,17 +51,5 @@ sessions only by name.
 These bindings are tmux's. zellij and adapters such as herdr keep key bindings
 in their own configuration, so tspace does not add one there.
 
-## Verification
-
-`TestRealTmuxPickerBinding` starts tasks on a private tmux server and checks
-that the binding is installed, that its filter keeps every task's windows and
-no others, and that a key you bound is kept. `scripts/check-tmux-navigation.py`
-drives the binding from a terminal: ten tasks and one other session, Ctrl-b W,
-q to cancel, and Enter on another task's window.
-
-```sh
-python3 scripts/check-tmux-navigation.py
-```
-
-Verified on tmux 3.4 under WSL. The options and tree-mode behaviour are described
+Verified on tmux 3.4 (see [Development](DEVELOPMENT.md) for the checks). The options and tree-mode behaviour are described
 in the [tmux manual](https://man.openbsd.org/tmux.1#choose-tree).

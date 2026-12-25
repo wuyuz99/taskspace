@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Exercise tspace's window picker on an isolated tmux server (Unix only).
 
-The binding is the one internal/runtime/tmux_picker.go installs; keep the two
-in step. TestRealTmuxPickerBinding checks that tspace installs it.
+PICKER copies the binding internal/runtime/tmux_picker.go installs
+(pickerFilter and pickerFormat); keep the two in step.
+TestRealTmuxPickerBinding checks that tspace installs it.
 """
 import fcntl
 import os
