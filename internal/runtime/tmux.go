@@ -353,7 +353,7 @@ func (t *Tmux) Attach(ctx context.Context, session string) error {
 		return err
 	}
 	if !exists {
-		return MissingSession("tmux", session)
+		return missingSession("tmux", session)
 	}
 	argv := []string{"tmux", "attach-session", "-t", target(session)}
 	if os.Getenv("TMUX") != "" {

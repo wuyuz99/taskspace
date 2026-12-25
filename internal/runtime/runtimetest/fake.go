@@ -366,7 +366,7 @@ func (f *Fake) Attach(_ context.Context, session string) error {
 		return err
 	}
 	if _, ok := f.sessions[session]; !ok {
-		return runtime.MissingSession("fake", session)
+		return fmt.Errorf("no session %q; %w", session, runtime.ErrNoSession)
 	}
 	f.record(OpAttach, session, runtime.Window{})
 	return nil

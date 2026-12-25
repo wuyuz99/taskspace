@@ -462,7 +462,7 @@ func (z *Zellij) Attach(ctx context.Context, session string) error {
 		return err
 	}
 	if !exists {
-		return MissingSession("zellij", session)
+		return missingSession("zellij", session)
 	}
 	window := z.takeSelected(session)
 	if current, inside := insideZellij(); inside {

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/wuyuz99/taskspace/internal/fspath"
+	"github.com/wuyuz99/taskspace/internal/runtime"
 	"github.com/wuyuz99/taskspace/internal/runtime/runtimetest"
 )
 
@@ -238,7 +239,7 @@ func TestAttachToAStoppedSessionDoesNotSayItIsUp(t *testing.T) {
 	h := newHarness(t)
 	tk := h.startedTask(t, "PAY-1")
 	err := h.exec(t, h.app.newAttachCmd(), tk.Name)
-	if err == nil || !strings.Contains(err.Error(), "run tspace start first") {
+	if !errors.Is(err, runtime.ErrNoSession) {
 		t.Fatalf("attach = %v, want the session reported missing", err)
 	}
 	if strings.Contains(err.Error(), "is up") {

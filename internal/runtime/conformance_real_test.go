@@ -156,8 +156,13 @@ func TestRealHerdrAdapterConformance(t *testing.T) {
 				t.Fatalf("root never ran: %+v", st.Panes)
 			}
 		}
-		if out, err := exec.Command("herdr", "session", "stop", prefix+"tspace_hs-r").CombinedOutput(); err != nil {
-			t.Fatalf("herdr session stop: %v: %s", err, out)
+		for _, name := range herdrSessions(prefix) {
+			if !strings.HasSuffix(name, "hs-r") {
+				continue
+			}
+			if out, err := exec.Command("herdr", "session", "stop", name).CombinedOutput(); err != nil {
+				t.Fatalf("herdr session stop: %v: %s", err, out)
+			}
 		}
 		if ok, err := a.HasSession(ctx, s); err != nil || ok {
 			t.Fatalf("with its server stopped, HasSession = %v, %v", ok, err)
