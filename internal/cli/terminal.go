@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	osexec "os/exec"
 	"path/filepath"
 	goruntime "runtime"
 	"strings"
+	"sync"
 	"time"
 
 	tsexec "github.com/wuyuz99/taskspace/internal/exec"
@@ -145,12 +147,16 @@ func (a *App) rootNote() string {
 // launchWait to report one that fails at once, and neither ctx nor tspace
 // exiting ends it. It gets newTabEnv's environment.
 //
-// tspace may exit long before the program does, as `attach --new-tab` does,
-// so the program writes to a file rather than a pipe tspace reads, which
-// would break once tspace is gone. On Unix, unless tspace is in its
-// terminal's foreground, the program runs in a session of its own, outside
-// the process group that whoever ran tspace, such as an agent's shell, may end
-// with it; in the foreground it stays, to reach the terminal (see detach).
+// The program writes to a pipe that launch reads for launchWait, for a
+// failure's message. Some programs run until their window closes, such as
+// `wezterm start`, and tspace may exit long before, as `attach --new-tab`
+// does. So when the pipe is still open after that, a drain process takes it
+// over and discards what comes: the program never loses its output, nor
+// fills a file with it for as long as its window stays open (#217). On Unix,
+// unless tspace is in its terminal's foreground, both run in a session of
+// their own, outside the process group that whoever ran tspace, such as an
+// agent's shell, may end with it; in the foreground they stay, to reach the
+// terminal (see detach).
 func (a *App) launch(ctx context.Context, argv []string) error {
 	cmd := osexec.Command(argv[0], argv[1:]...)
 	if cmd.Err != nil {
@@ -158,44 +164,85 @@ func (a *App) launch(ctx context.Context, argv []string) error {
 	}
 	cmd.Env = newTabEnv(os.Environ(), a.Store.Root())
 	removeStaleLaunchLogs()
-	// Without a temp directory to write to, the program still runs; only a
-	// failure's message is lost.
-	out, err := os.CreateTemp("", launchLogPrefix+"*.log")
-	if err == nil {
-		// Removing it fails on Windows while the program still holds it open;
-		// a later launch removes it.
-		defer func() { _ = out.Close(); _ = os.Remove(out.Name()) }()
-		cmd.Stdout, cmd.Stderr = out, out
+	// A pipe needs a drain once tspace exits, or a long-running program's next
+	// write kills it (SIGPIPE). Without tspace's own path to start one, the
+	// program writes to the null device instead, and only its exit status is
+	// reported.
+	self, err := os.Executable()
+	if err != nil {
+		cmd.Stdout, cmd.Stderr = nil, nil
+		detach(cmd)
+		if err := cmd.Start(); err != nil {
+			return fmt.Errorf("%s: %w", argv[0], err)
+		}
+		_ = cmd.Process.Release()
+		return nil
 	}
+	r, w, err := os.Pipe()
+	if err != nil {
+		return err
+	}
+	cmd.Stdout, cmd.Stderr = w, w
 	detach(cmd)
-	if err := cmd.Start(); err != nil {
+	err = cmd.Start()
+	_ = w.Close()
+	if err != nil {
+		_ = r.Close()
 		return fmt.Errorf("%s: %w", argv[0], err)
 	}
+	out := &launchOutput{}
+	eof := make(chan struct{})
+	// The reader leaves closing r to launch: a drain may still be handed r,
+	// and closing it then would race the drain's start.
+	go func() {
+		_, _ = io.Copy(out, io.LimitReader(r, launchOutputMax))
+		_, _ = io.Copy(io.Discard, r)
+		close(eof)
+	}()
 	done := make(chan error, 1)
 	go func() { done <- cmd.Wait() }()
+	timeout := time.NewTimer(launchWait)
+	defer timeout.Stop()
+	var failed error
 	select {
-	case err := <-done:
-		if err != nil {
-			var msg string
-			if out != nil {
-				b, _ := os.ReadFile(out.Name())
-				msg = strings.TrimSpace(string(b))
+	case failed = <-done:
+		// A failure's message may still be in the pipe; a process it started
+		// may hold the pipe open, so this waits only as long as launchWait.
+		// A success needs no output, so it returns at once.
+		if failed != nil {
+			select {
+			case <-eof:
+			case <-timeout.C:
 			}
-			if msg == "" {
-				msg = err.Error()
-			}
-			return fmt.Errorf("%s: %s", argv[0], msg)
 		}
-	case <-time.After(launchWait):
+	case <-timeout.C:
 	case <-ctx.Done():
+	}
+	select {
+	case <-eof:
+		_ = r.Close()
+	default:
+		// The pipe is still open, so something still writes to it, after
+		// tspace may be gone. r stays open for launch's reader, as long as
+		// tspace runs.
+		drainLaunchOutput(self, r)
+	}
+	if failed != nil {
+		msg := strings.TrimSpace(out.String())
+		if msg == "" {
+			msg = failed.Error()
+		}
+		return fmt.Errorf("%s: %s", argv[0], msg)
 	}
 	return nil
 }
 
+// launchLogPrefix names the output files launch wrote before #217.
 const launchLogPrefix = "tspace-launch-"
 
-// removeStaleLaunchLogs removes the output files of launches an hour old or
-// more, which launch could not remove because the program still had them open.
+// removeStaleLaunchLogs removes output files earlier versions left, an hour
+// old or more, which they could not remove because the program still had them
+// open. Nothing writes them now; this goes once they have had time to go.
 func removeStaleLaunchLogs() {
 	logs, _ := filepath.Glob(filepath.Join(os.TempDir(), launchLogPrefix+"*.log"))
 	for _, p := range logs {
@@ -203,6 +250,60 @@ func removeStaleLaunchLogs() {
 			_ = os.Remove(p)
 		}
 	}
+}
+
+// launchOutputMax is how much of a launched program's output launch keeps
+// for a failure's message.
+const launchOutputMax = 64 << 10
+
+// launchOutput is the start of a launched program's output; launch's reader
+// may still write it while a failure's message reads it.
+type launchOutput struct {
+	mu  sync.Mutex
+	buf []byte
+}
+
+func (o *launchOutput) Write(p []byte) (int, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.buf = append(o.buf, p...)
+	return len(p), nil
+}
+
+func (o *launchOutput) String() string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return string(o.buf)
+}
+
+// drainArg runs tspace as a drain: it reads its standard input to the end
+// and discards it. Execute handles it before any command.
+const drainArg = "__launch-drain"
+
+// isDrain reports whether this process was started as a drain.
+func isDrain() bool { return len(os.Args) == 2 && os.Args[1] == drainArg }
+
+// drainLaunchOutput hands the read end of a launched program's output pipe to
+// a drain process, which keeps reading it once tspace has exited. launch's own
+// reader stays until then; whichever reads, it is discarded. launch has found
+// tspace's path first, so a drain that still fails to start is rare; it is not
+// an error, though the program's writes then fail once tspace exits.
+func drainLaunchOutput(self string, r *os.File) {
+	drain := osexec.Command(self, drainArg)
+	drain.Stdin = r
+	// Out of tspace's directory, often a task's worktree, which an open
+	// directory would keep from being removed on Windows.
+	drain.Dir = os.TempDir()
+	detach(drain)
+	if drain.Start() == nil {
+		_ = drain.Process.Release()
+	}
+}
+
+// runDrain is the drain process drainLaunchOutput starts.
+func runDrain() int {
+	_, _ = io.Copy(io.Discard, os.Stdin)
+	return 0
 }
 
 // newTabEnv is the environment a new tab or editor is opened with: tspace's,
