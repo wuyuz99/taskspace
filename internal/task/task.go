@@ -88,26 +88,16 @@ func (r Repo) AgentLabel() string { return CommandLabel(r.Agent) }
 // nothing the window runs; an empty argv is the user's shell.
 func CommandLabel(argv []string) string {
 	if len(argv) > 0 && filepath.Base(argv[0]) == "env" {
-		rest := argv[1:]
-	options:
-		for len(rest) > 0 {
-			switch a := rest[0]; {
-			case a == "--":
-				rest = rest[1:]
-				break options
-			case a == "-u" || a == "--unset" || a == "-C" || a == "--chdir":
-				rest = rest[min(2, len(rest)):]
-			case strings.HasPrefix(a, "-"):
-				rest = rest[1:]
-			default:
-				break options
+		i := 1
+		for i < len(argv) && (strings.HasPrefix(argv[i], "-") || strings.Contains(argv[i], "=")) {
+			switch argv[i] {
+			case "-u", "--unset", "-C", "--chdir":
+				i++ // and the option's argument
 			}
+			i++
 		}
-		for len(rest) > 0 && strings.Contains(rest[0], "=") {
-			rest = rest[1:]
-		}
-		if len(rest) > 0 {
-			argv = rest
+		if i < len(argv) {
+			argv = argv[i:]
 		}
 	}
 	if len(argv) == 0 {
@@ -182,7 +172,7 @@ func KindOf(name string) WindowKind {
 const RootWindowName = "_root"
 
 // AgentLabel renders the root window's agent for display.
-func (t *Task) AgentLabel() string { return Repo{Agent: t.RootAgent()}.AgentLabel() }
+func (t *Task) AgentLabel() string { return CommandLabel(t.RootAgent()) }
 
 // HasRootWindow reports whether the task's session has a task-root window.
 func (t *Task) HasRootWindow() bool { return t.AgentRepo == "" || t.RootWindow }

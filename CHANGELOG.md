@@ -78,9 +78,9 @@ upgrade.
 
 ### Fixed
 
-- The AGENT column of `status` and dash names what a command started through
-  `env` runs: a saved window of `env TERM=xterm-256color lazygit` shows
-  `lazygit`, not `env`.
+- The AGENT column of `status` and dash, and the default name `tspace window`
+  gives, go by what a command started through `env` runs: a saved window of
+  `env TERM=xterm-256color lazygit` shows `lazygit`, not `env`.
 - The snapshot of what a session runs, and what tspace remembers of unsaved
   windows, are written atomically, so a crash during a write no longer makes
   `start --interrupted` bring back the whole task (#169).
