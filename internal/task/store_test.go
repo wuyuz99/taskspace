@@ -492,6 +492,12 @@ func TestCommandLabelLooksPastEnv(t *testing.T) {
 		{[]string{"/usr/bin/env", "-u", "GIT_DIR", "-i", "A=1", "B=2", "/opt/bin/claude", "--resume"}, "claude"},
 		{[]string{"env", "--", "codex"}, "codex"},
 		{[]string{"env", "-C", "/tmp", "--unset=X", "npx", "x"}, "npx"},
+		{[]string{"env", "-S", "claude --resume"}, "claude"},
+		{[]string{"env", "--split-string=A=1 codex -x", "y"}, "codex"},
+		{[]string{"env", "-P", "/usr/local/bin", "lazygit"}, "lazygit"},
+		{[]string{"env", "-iu", "GIT_DIR", "lazygit"}, "lazygit"},
+		{[]string{"env", "-uGIT_DIR", "lazygit"}, "lazygit"},
+		{[]string{"env", "-u"}, "env"},
 		{[]string{"env", "A=1"}, "env"},
 		{[]string{"env"}, "env"},
 	} {

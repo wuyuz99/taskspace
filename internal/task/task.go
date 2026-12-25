@@ -88,22 +88,65 @@ func (r Repo) AgentLabel() string { return CommandLabel(r.Agent) }
 // nothing the window runs; an empty argv is the user's shell.
 func CommandLabel(argv []string) string {
 	if len(argv) > 0 && filepath.Base(argv[0]) == "env" {
-		i := 1
-		for i < len(argv) && (strings.HasPrefix(argv[i], "-") || strings.Contains(argv[i], "=")) {
-			switch argv[i] {
-			case "-u", "--unset", "-C", "--chdir":
-				i++ // and the option's argument
-			}
-			i++
-		}
-		if i < len(argv) {
-			argv = argv[i:]
+		if rest, ok := pastEnv(argv[1:]); ok {
+			argv = rest
 		}
 	}
 	if len(argv) == 0 {
 		return "shell"
 	}
 	return filepath.Base(argv[0])
+}
+
+// pastEnv is what env runs given args, its options and settings skipped, and
+// whether it runs anything. -u, -C, -P and -S take a value, attached or the
+// next word, also last in a group such as -iu; -S's value is split into
+// words that env reads as more of its arguments.
+func pastEnv(args []string) ([]string, bool) {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		var opt byte
+		var val string
+		attached := false
+		switch {
+		case a == "--":
+			return args[i+1:], i+1 < len(args)
+		case strings.HasPrefix(a, "--"):
+			name, v, has := strings.Cut(a[2:], "=")
+			switch name {
+			case "unset":
+				opt = 'u'
+			case "chdir":
+				opt = 'C'
+			case "split-string":
+				opt = 'S'
+			}
+			val, attached = v, has
+		case strings.HasPrefix(a, "-") && len(a) > 1:
+			if k := strings.IndexAny(a[1:], "uCPS"); k >= 0 {
+				opt = a[1+k]
+				val = a[2+k:]
+				attached = val != ""
+			}
+		case a == "-" || strings.Contains(a, "="):
+		default:
+			return args[i:], true
+		}
+		if opt == 0 {
+			continue
+		}
+		if !attached {
+			if i+1 >= len(args) {
+				return nil, false
+			}
+			i++
+			val = args[i]
+		}
+		if opt == 'S' {
+			return pastEnv(append(strings.Fields(val), args[i+1:]...))
+		}
+	}
+	return nil, false
 }
 
 // Window is an extra window saved with a task or a project.

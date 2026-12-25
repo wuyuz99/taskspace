@@ -73,14 +73,14 @@ upgrade.
   BRANCH` makes the branch it is on the task's branch, renaming nothing, and
   `start`, which refuses a worktree on another branch, says so. Before,
   `repo update` refused too, and only switching back got the task going.
+- The AGENT column of `status` and dash, and the default name `tspace window`
+  gives, go by what a command started through `env` runs: a saved window of
+  `env TERM=xterm-256color lazygit` shows `lazygit`, not `env`.
 
 ## v0.4.0 — 2026-11-07
 
 ### Fixed
 
-- The AGENT column of `status` and dash, and the default name `tspace window`
-  gives, go by what a command started through `env` runs: a saved window of
-  `env TERM=xterm-256color lazygit` shows `lazygit`, not `env`.
 - The snapshot of what a session runs, and what tspace remembers of unsaved
   windows, are written atomically, so a crash during a write no longer makes
   `start --interrupted` bring back the whole task (#169).
