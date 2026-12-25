@@ -313,7 +313,7 @@ func TestRepoUpdateAdoptsTheBranchTheWorktreeIsOn(t *testing.T) {
 	// --rebase does not ride along: the branch it would move is not yet the task's.
 	gitIn(t, h.repo, "branch", "release", "main")
 	if err := h.exec(t, h.app.newRepoCmd(), "update", "PAY-1", "backend", "--branch", "feature/x", "--base", "release", "--rebase"); err == nil ||
-		!strings.Contains(err.Error(), "first, then rebase") {
+		!strings.Contains(err.Error(), "then rebase it") {
 		t.Fatalf("adopt with --rebase = %v", err)
 	}
 	// Another branch than the one checked out is still a rename, and refused.

@@ -1,7 +1,6 @@
 package workspace
 
 import (
-	"cmp"
 	"context"
 	"fmt"
 	"os"
@@ -31,7 +30,8 @@ type branchMove struct {
 	branch           string
 	renaming, rebase bool
 	// adopting says the worktree is already on branch, after a git switch
-	// there: the record takes it, and git is left as it is.
+	// there: the record takes it, git is left as it is, and nothing is
+	// renamed.
 	adopting bool
 	// present says the worktree exists.
 	present bool
@@ -42,6 +42,11 @@ type branchMove struct {
 	upstream        string
 	// onto and from are the rebase's commits.
 	onto, from string
+}
+
+// adoptHint is how to make branch, which repo's worktree is on, the task's.
+func adoptHint(taskName, repo, branch string) string {
+	return fmt.Sprintf("make %s the task's branch with: tspace repo update %s %s --branch %s", branch, taskName, repo, branch)
 }
 
 // planBranchMove runs every check of MoveRepoBranch.
@@ -65,13 +70,13 @@ func (s *Service) planBranchMove(ctx context.Context, t *task.Task, name string,
 		case !p.present || st.Branch == r.Branch:
 		case p.renaming && st.Branch == branch:
 			if rebase {
-				return nil, fmt.Errorf("%s's worktree is on %s already; make it the task's branch first, then rebase it: tspace repo update %s %s --branch %s", name, branch, t.Name, name, branch)
+				return nil, fmt.Errorf("%s's worktree is on %s already; %s, then rebase it", name, branch, adoptHint(t.Name, name, branch))
 			}
-			p.adopting = true
-		case st.Branch != "":
-			return nil, fmt.Errorf("%s's worktree is not on %s (it has %s); switch back first, or make %s the task's branch with: tspace repo update %s %s --branch %s", name, r.Branch, st.Branch, st.Branch, t.Name, name, st.Branch)
+			p.adopting, p.renaming = true, false
+		case st.Branch == "":
+			return nil, fmt.Errorf("%s's worktree is not on %s (it has -); switch back first", name, r.Branch)
 		default:
-			return nil, fmt.Errorf("%s's worktree is not on %s (it has %s); switch back first", name, r.Branch, cmp.Or(st.Branch, "-"))
+			return nil, fmt.Errorf("%s's worktree is not on %s (it has %s); switch back first, or %s", name, r.Branch, st.Branch, adoptHint(t.Name, name, st.Branch))
 		}
 	}
 	// One fetch at most, shared by every lookup that wants one.
@@ -94,7 +99,7 @@ func (s *Service) planBranchMove(ctx context.Context, t *task.Task, name string,
 			return nil, err
 		}
 	}
-	if p.renaming && !p.adopting {
+	if p.renaming {
 		if err := s.checkBranchRename(ctx, name, r, p, fetch); err != nil {
 			return nil, err
 		}
@@ -213,16 +218,15 @@ func (s *Service) moveBranch(ctx context.Context, t *task.Task, name string, r t
 		notes = append(notes, fmt.Sprintf("base: %s (rebased %s onto it)", newBase, r.Branch))
 	}
 	if p.adopting {
+		// Git changes nothing, so the caller's save records it.
 		old := r.Branch
 		r.Branch = p.branch
-		if err := record(r); err != nil {
-			return r, notes, err
-		}
 		notes = append(notes, fmt.Sprintf("branch: %s, as checked out in its worktree (%s is left as it was)", p.branch, old))
 		if newBase == "" {
 			notes = append(notes, fmt.Sprintf("base: %s, kept; if %s started elsewhere, set it with: tspace repo update %s %s --base BASE", r.Base, p.branch, t.Name, name))
 		}
-	} else if p.renaming {
+	}
+	if p.renaming {
 		old := r.Branch
 		done := ""
 		if p.rebase {

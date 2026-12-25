@@ -214,9 +214,9 @@ func (s *Service) ensureWorktrees(ctx context.Context, t *task.Task, names []str
 			continue
 		}
 		res, err := s.Git.EnsureWorktree(ctx, r.Path, r.Worktree, r.Branch, r.Base)
-		if wrong := (*tsgit.WrongBranchError)(nil); errors.As(err, &wrong) && fspath.Same(wrong.Path, r.Worktree) {
-			return nil, nil, fmt.Errorf("%s's worktree is on %s, not the task's branch %s; to make %s the task's branch, run: tspace repo update %s %s --branch %s\nor switch back to %s in %s",
-				name, wrong.Have, r.Branch, wrong.Have, t.Name, name, wrong.Have, r.Branch, r.Worktree)
+		if wrong := (*tsgit.WrongBranchError)(nil); errors.As(err, &wrong) {
+			return nil, nil, fmt.Errorf("%s's worktree is on %s, not the task's branch %s; switch back to %s in %s, or %s",
+				name, wrong.Have, r.Branch, r.Branch, r.Worktree, adoptHint(t.Name, name, wrong.Have))
 		}
 		if err != nil {
 			return nil, nil, fmt.Errorf("%s: %w", name, err)
