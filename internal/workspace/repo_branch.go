@@ -99,6 +99,11 @@ func (s *Service) planBranchMove(ctx context.Context, t *task.Task, name string,
 			return nil, err
 		}
 	}
+	if p.adopting {
+		if err := s.checkAdopt(ctx, t, name, r, p); err != nil {
+			return nil, err
+		}
+	}
 	if p.renaming {
 		if err := s.checkBranchRename(ctx, name, r, p, fetch); err != nil {
 			return nil, err
@@ -110,6 +115,48 @@ func (s *Service) planBranchMove(ctx context.Context, t *task.Task, name string,
 		}
 	}
 	return p, nil
+}
+
+// checkAdopt refuses to make p.branch the task's branch when it is not the
+// task's to take: another task records it, as its branch or its base, or it
+// is what the task's work is compared with, its base or the repository's
+// default branch, which clean --delete-branch could otherwise delete.
+func (s *Service) checkAdopt(ctx context.Context, t *task.Task, name string, r task.Repo, p *branchMove) error {
+	tasks, err := s.Store.List()
+	if err != nil {
+		return fmt.Errorf("check branch ownership: %w", err)
+	}
+	for _, other := range tasks {
+		for repo, claim := range other.Repos {
+			if other.Name == t.Name && repo == name {
+				continue
+			}
+			if fspath.Same(claim.Path, r.Path) && (claim.Branch == p.branch || claim.Base == p.branch) {
+				return fmt.Errorf("branch %s is recorded by %s's %s; repo update will not take it from there", p.branch, other.Name, repo)
+			}
+		}
+	}
+	def, err := s.Git.ResolveBase(ctx, r.Path)
+	if err != nil {
+		return err
+	}
+	remotes, err := s.Git.Remotes(ctx, r.Path)
+	if err != nil {
+		return err
+	}
+	for _, base := range []string{r.Base, p.newBase, def} {
+		if base == "" {
+			continue
+		}
+		same := base == p.branch
+		for _, remote := range remotes {
+			same = same || base == remote+"/"+p.branch
+		}
+		if same {
+			return fmt.Errorf("%s is what %s's work is compared with (%s), not a branch of the task's own; switch the worktree to a branch of its own first", p.branch, name, base)
+		}
+	}
+	return nil
 }
 
 // checkBranchRename refuses to rename r's branch to one that exists, here or
@@ -223,7 +270,10 @@ func (s *Service) moveBranch(ctx context.Context, t *task.Task, name string, r t
 		r.Branch = p.branch
 		notes = append(notes, fmt.Sprintf("branch: %s, as checked out in its worktree (%s is left as it was)", p.branch, old))
 		if newBase == "" {
-			notes = append(notes, fmt.Sprintf("base: %s, kept; if %s started elsewhere, set it with: tspace repo update %s %s --base BASE", r.Base, p.branch, t.Name, name))
+			// Where the adopted branch started is not known: --rebase asks
+			// for the base to be confirmed first, as for repo add's guesses.
+			r.BaseAssumed = true
+			notes = append(notes, fmt.Sprintf("base: %s, kept as a guess; confirm it, or set where %s started, with: tspace repo update %s %s --base BASE", r.Base, p.branch, t.Name, name))
 		}
 	}
 	if p.renaming {

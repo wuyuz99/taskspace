@@ -323,12 +323,33 @@ func TestRepoUpdateAdoptsTheBranchTheWorktreeIsOn(t *testing.T) {
 		t.Fatalf("rename while on another branch = %v", err)
 	}
 
+	// The base, which clean --delete-branch could then delete, is not taken.
+	gitIn(t, r.Worktree, "switch", "-q", "--detach")
+	gitIn(t, h.repo, "switch", "-q", "--detach")
+	gitIn(t, r.Worktree, "switch", "-q", "main")
+	if err := h.exec(t, h.app.newRepoCmd(), "update", "PAY-1", "backend", "--branch", "main"); err == nil ||
+		!strings.Contains(err.Error(), "compared with") {
+		t.Fatalf("adopting the base = %v", err)
+	}
+	// Nor is a branch another task records.
+	if err := h.exec(t, h.app.newTaskCmd(), "create", "PAY-2", "--repo", "backend="+h.repo+"@feature/x"); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, r.Worktree, "switch", "-q", "feature/x")
+	if err := h.exec(t, h.app.newRepoCmd(), "update", "PAY-1", "backend", "--branch", "feature/x"); err == nil ||
+		!strings.Contains(err.Error(), "recorded by PAY-2") {
+		t.Fatalf("adopting another task's branch = %v", err)
+	}
+	if err := h.exec(t, h.app.newTaskCmd(), "rm", "PAY-2"); err != nil {
+		t.Fatal(err)
+	}
+
 	if err := h.exec(t, h.app.newRepoCmd(), "update", "PAY-1", "backend", "--branch", "feature/x"); err != nil {
 		t.Fatal(err)
 	}
 	got := h.load(t, "PAY-1").Repos["backend"]
-	if got.Branch != "feature/x" || got.Base != r.Base {
-		t.Fatalf("recorded branch %q base %q, want feature/x and %q", got.Branch, got.Base, r.Base)
+	if got.Branch != "feature/x" || got.Base != r.Base || !got.BaseAssumed {
+		t.Fatalf("recorded branch %q base %q assumed %v, want feature/x and %q, assumed", got.Branch, got.Base, got.BaseAssumed, r.Base)
 	}
 	if gitIn(t, h.repo, "branch", "--list", "agent/PAY-1") == "" {
 		t.Fatal("adopting deleted or renamed the old branch")
