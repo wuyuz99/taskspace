@@ -36,13 +36,10 @@ func (g *Git) git(ctx context.Context, dir string, args ...string) (tsexec.Resul
 }
 
 // gitEnv is the environment for every git command tspace runs: this
-// process's, less the repository-local context, and with optional locks off.
-//
-// tspace inspects worktrees in the background (dash, status, list) while the
-// user, lazygit and agents work in them. A plain `git status` refreshes the
-// index and so takes index.lock, and whoever commits at that moment fails with
-// "index.lock: File exists". Nothing tspace does needs an optional lock: the
-// locks a command must take, as for a commit or a worktree change, are
+// process's, less the repository-local context, with optional locks off. A
+// plain `git status` takes index.lock to refresh the index, so background
+// inspection (dash, status, list) would make a commit by the user, lazygit or
+// an agent fail with "index.lock: File exists". Locks a command must take are
 // unaffected. Set last, it overrides a GIT_OPTIONAL_LOCKS the user exported.
 func gitEnv() []string {
 	return append(tsexec.RepositoryEnv(os.Environ()), "GIT_OPTIONAL_LOCKS=0")

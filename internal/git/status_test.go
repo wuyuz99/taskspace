@@ -242,19 +242,16 @@ func TestStatusOnWorktreeCreatedByEnsure(t *testing.T) {
 }
 
 // TestWorktreeStatusTakesNoOptionalLock checks that inspecting a worktree
-// never rewrites its index. A plain `git status` refreshes stale stat data and
-// writes the index under index.lock, which makes a commit by the user, lazygit
-// or an agent at the same moment fail with "index.lock: File exists".
+// never rewrites its index, which git does under index.lock; see gitEnv.
 func TestWorktreeStatusTakesNoOptionalLock(t *testing.T) {
 	g := testGit(t)
 	repo := initRepo(t)
 	index := filepath.Join(repo, ".git", "index")
-	hours := 0
-	stale := func() []byte {
+	// stale gives README.md the same content and a new mtime, so the index's
+	// stat data is out of date, and returns the index as it stands. Callers
+	// pass different hours, as git may compare mtimes to the second only.
+	stale := func(hours int) []byte {
 		t.Helper()
-		// Same content, new mtime: the index's stat data is now out of date.
-		// Each call moves a whole hour on, as git may compare seconds only.
-		hours++
 		later := time.Now().Add(time.Duration(hours) * time.Hour)
 		if err := os.Chtimes(filepath.Join(repo, "README.md"), later, later); err != nil {
 			t.Fatal(err)
@@ -268,13 +265,13 @@ func TestWorktreeStatusTakesNoOptionalLock(t *testing.T) {
 
 	// Control: without the setting, git does refresh the index here, so the
 	// check below means something.
-	before := stale()
+	before := stale(1)
 	runGit(t, repo, "status", "--porcelain")
 	if after, _ := os.ReadFile(index); bytes.Equal(before, after) {
 		t.Skip("this git does not refresh the index on status")
 	}
 
-	before = stale()
+	before = stale(2)
 	t.Setenv("GIT_OPTIONAL_LOCKS", "1")
 	st, err := g.WorktreeStatus(ctx(), repo)
 	if err != nil || st.Dirty() {
