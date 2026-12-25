@@ -761,3 +761,59 @@ func TestTaskUpdateMovesNoAgent(t *testing.T) {
 		t.Fatalf("agent_repo=%q root=%v", tk.AgentRepo, tk.RootWindow)
 	}
 }
+
+// repo add on a running task starts the repository, as start TASK REPO
+// would: the worktree it prints is there, and its window is open.
+func TestRepoAddToARunningTaskStartsIt(t *testing.T) {
+	h := newHarness(t)
+	other := mkRepo(t)
+	if err := h.exec(t, h.app.newTaskCmd(), "create", "PAY-1", "--repo", "backend="+h.repo); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.exec(t, h.app.newStartCmd(), "PAY-1"); err != nil {
+		t.Fatal(err)
+	}
+	rt := h.fake()
+	if err := h.exec(t, h.app.newRepoCmd(), "add", "PAY-1", other, "--name", "frontend"); err != nil {
+		t.Fatal(err)
+	}
+	r, _ := h.load(t, "PAY-1").Repo("frontend")
+	if _, err := os.Stat(r.Worktree); err != nil {
+		t.Fatalf("worktree not created: %v\n%s", err, h.out.String())
+	}
+	if _, ok := startedWindow(rt, "frontend"); !ok {
+		t.Fatalf("frontend's window not started: %+v", started(rt))
+	}
+	if strings.Contains(h.out.String(), "created when the task starts") {
+		t.Fatalf("output says the worktree waits for start:\n%s", h.out.String())
+	}
+	st, err := rt.State(context.Background(), rt.SessionName("PAY-1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := st.Pane(task.RootWindowName); !ok {
+		t.Fatalf("root window not opened: %+v", st.Panes)
+	}
+}
+
+// Without a session, repo add only records the repository, and says the
+// worktree it prints is made by start.
+func TestRepoAddToAStoppedTaskSaysStartCreatesTheWorktree(t *testing.T) {
+	h := newHarness(t)
+	if err := h.exec(t, h.app.newTaskCmd(), "create", "PAY-1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.exec(t, h.app.newRepoCmd(), "add", "PAY-1", h.repo, "--name", "backend"); err != nil {
+		t.Fatal(err)
+	}
+	r, _ := h.load(t, "PAY-1").Repo("backend")
+	if _, err := os.Stat(r.Worktree); err == nil {
+		t.Fatal("repo add created the worktree of a stopped task")
+	}
+	if !strings.Contains(h.out.String(), "worktree: "+r.Worktree+" (created when the task starts: tspace start PAY-1)") {
+		t.Fatalf("output:\n%s", h.out.String())
+	}
+	if len(started(h.fake())) != 0 {
+		t.Fatalf("started %+v", started(h.fake()))
+	}
+}

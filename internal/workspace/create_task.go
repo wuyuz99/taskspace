@@ -118,7 +118,7 @@ func (s *Service) CreateTask(ctx context.Context, o CreateTaskOptions) (*CreateT
 			if err != nil {
 				return nil, err
 			}
-			if err := adding.AddRepo(ctx, t, c, ExpandHome(r.Path), AddRepoOptions{Name: repoName, Base: r.Base, Agent: r.Agent, Resume: r.Resume, PostCreate: r.PostCreate, Reference: r.Reference}); err != nil {
+			if err := adding.AddRepo(ctx, t, c, ExpandHome(r.Path), AddRepoOptions{Name: repoName, Base: r.Base, Agent: r.Agent, Resume: r.Resume, PostCreate: r.PostCreate, Reference: r.Reference, createsWorktree: o.Start}); err != nil {
 				return nil, err
 			}
 		}
@@ -129,7 +129,7 @@ func (s *Service) CreateTask(ctx context.Context, o CreateTaskOptions) (*CreateT
 		if err != nil {
 			return nil, err
 		}
-		if err := adding.AddRepoSpec(ctx, t, c, spec, AddRepoOptions{}); err != nil {
+		if err := adding.AddRepoSpec(ctx, t, c, spec, AddRepoOptions{createsWorktree: o.Start}); err != nil {
 			return nil, err
 		}
 	}
@@ -138,7 +138,7 @@ func (s *Service) CreateTask(ctx context.Context, o CreateTaskOptions) (*CreateT
 		if err != nil {
 			return nil, err
 		}
-		if err := adding.AddRepoSpec(ctx, t, c, spec, AddRepoOptions{Reference: true}); err != nil {
+		if err := adding.AddRepoSpec(ctx, t, c, spec, AddRepoOptions{Reference: true, createsWorktree: o.Start}); err != nil {
 			return nil, err
 		}
 	}

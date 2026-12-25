@@ -202,7 +202,7 @@ func (s *Service) Import(ctx context.Context, o ImportOptions) (*ImportResult, e
 			}
 			moved = append(moved, src)
 		}
-		if err := adding.AddRepo(ctx, t, c, src.main, AddRepoOptions{Name: src.name, Branch: src.branch, Base: src.base}); err != nil {
+		if err := adding.AddRepo(ctx, t, c, src.main, AddRepoOptions{Name: src.name, Branch: src.branch, Base: src.base, createsWorktree: true}); err != nil {
 			return nil, back(err)
 		}
 	}

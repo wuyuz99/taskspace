@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/wuyuz99/taskspace/internal/fspath"
@@ -23,15 +24,19 @@ type AddRepoOptions struct {
 	// Reference adds it to be read only: checked out at Base, detached and
 	// read-only, with no branch, window, agent or hook.
 	Reference bool
+	// createsWorktree says the caller creates the worktree itself, straight
+	// away, so it is not left for the next start.
+	createsWorktree bool
 }
 
 // RepoAdded reports a repository attached to a task. BranchNote says what
 // start will do with its branch, and Existing that the branch is already
 // there, so Base is what it is compared with, not created from. A Reference
-// has no branch: start checks out Base.
+// has no branch: start checks out Base. Pending says Worktree is not there
+// yet and is left for the next start to create.
 type RepoAdded struct {
 	Task, Repo, Path, Branch, BranchNote, Base, Worktree string
-	Existing, BaseAssumed, Reference                     bool
+	Existing, BaseAssumed, Reference, Pending            bool
 }
 
 // WorktreeReused reports that a repository's branch is already checked out at
@@ -41,9 +46,11 @@ type WorktreeReused struct{ Branch, Path string }
 func (RepoAdded) event()      {}
 func (WorktreeReused) event() {}
 
-// AttachRepo adds the repository spec names to a task under its lock, settles
-// the task's layout, and opens a root window if the running session now needs
-// one.
+// AttachRepo adds the repository spec names to a task under its lock and
+// settles the task's layout. While the task's session is running, it then
+// starts the repository as `tspace start TASK REPO` would, creating its
+// worktree and opening its window, and opens a root window if the session
+// now needs one; otherwise the next start does all that.
 func (s *Service) AttachRepo(ctx context.Context, name, spec string, opts AddRepoOptions) error {
 	t, ctx, unlock, err := s.Lock(ctx, name, s.command("tspace repo add"), true)
 	if err != nil {
@@ -54,7 +61,12 @@ func (s *Service) AttachRepo(ctx context.Context, name, spec string, opts AddRep
 	if err != nil {
 		return err
 	}
+	// Unknown counts as not running: the next start brings the repository up.
+	// SettleLayout warns about it when the layout depends on it.
+	up, _ := s.SessionUp(ctx, t.Name)
+	opts.createsWorktree = up
 	first := len(t.Repos) == 0
+	before := t.RepoNames()
 	if err := s.AddRepoSpec(ctx, t, c, spec, opts); err != nil {
 		return err
 	}
@@ -65,7 +77,23 @@ func (s *Service) AttachRepo(ctx context.Context, name, spec string, opts AddRep
 	if openRoot {
 		s.OpenRootWindow(ctx, t)
 	}
-	return nil
+	if !up {
+		return nil
+	}
+	var added []string
+	for _, repo := range t.RepoNames() {
+		if !slices.Contains(before, repo) {
+			added = append(added, repo)
+		}
+	}
+	_, l, err := s.launch(ctx, t, StartOptions{Repos: added})
+	if err != nil {
+		return fmt.Errorf("%w\n%s is added to %s, but did not start; start it with: tspace start %s %s", err, strings.Join(added, ", "), t.Name, t.Name, strings.Join(added, " "))
+	}
+	if l == nil {
+		return nil
+	}
+	return s.settle(ctx, l)
 }
 
 // AddRepo validates the repository at path and records it on t, in memory:
@@ -197,8 +225,19 @@ func (s *Service) AddRepo(ctx context.Context, t *task.Task, c *task.Config, pat
 	s.report(RepoAdded{
 		Task: t.Name, Repo: name, Path: canonical, Branch: branch, BranchNote: branchNote,
 		Base: base, Existing: local || remote != "", BaseAssumed: assumed, Worktree: worktree,
+		Pending: pending(worktree, opts),
 	})
 	return nil
+}
+
+// pending says a repository's worktree is not there and nothing is about to
+// create it, so the next start will.
+func pending(worktree string, opts AddRepoOptions) bool {
+	if opts.createsWorktree {
+		return false
+	}
+	_, err := os.Stat(worktree)
+	return err != nil
 }
 
 // addReference records a reference repository, read only at its base.
@@ -229,7 +268,8 @@ func (s *Service) addReference(ctx context.Context, t *task.Task, canonical, nam
 	}
 	worktree := s.Store.WorktreePath(t.Name, name)
 	t.SetRepo(name, task.Repo{Path: canonical, Base: base, Worktree: worktree, Reference: true})
-	s.report(RepoAdded{Task: t.Name, Repo: name, Path: canonical, Base: base, Worktree: worktree, Reference: true})
+	s.report(RepoAdded{Task: t.Name, Repo: name, Path: canonical, Base: base, Worktree: worktree, Reference: true,
+		Pending: pending(worktree, opts)})
 	return nil
 }
 

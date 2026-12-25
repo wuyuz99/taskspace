@@ -73,7 +73,7 @@ func (a *App) render(e workspace.Event) {
 		a.printf("  repo:     %s\n", e.Path)
 		if e.Reference {
 			a.printf("  reference at %s, read-only, with no window of its own\n", e.Base)
-			a.printf("  worktree: %s\n", e.Worktree)
+			a.printf("  worktree: %s%s\n", e.Worktree, pendingNote(e))
 			break
 		}
 		a.printf("  branch:   %s (%s)\n", e.Branch, e.BranchNote)
@@ -83,7 +83,7 @@ func (a *App) render(e workspace.Event) {
 				a.printf("  base was guessed; confirm with: tspace repo update %s %s --base BASE\n", e.Task, e.Repo)
 			}
 		}
-		a.printf("  worktree: %s\n", e.Worktree)
+		a.printf("  worktree: %s%s\n", e.Worktree, pendingNote(e))
 	case workspace.WorktreeReady:
 		res := e.Result
 		if res.FetchErr != nil {
@@ -197,4 +197,13 @@ func stoppedText(taskName string, running bool) string {
 		return "nothing running for " + taskName
 	}
 	return "stopped " + taskName + "; worktrees left in place"
+}
+
+// pendingNote marks a worktree repo add only recorded: the path is where the
+// next start creates it.
+func pendingNote(e workspace.RepoAdded) string {
+	if e.Pending {
+		return " (created when the task starts: tspace start " + e.Task + ")"
+	}
+	return ""
 }
