@@ -15,6 +15,8 @@ import (
 // authentication supplied through them; see issue #132. Hook editor, author
 // and quarantine context are also cleared, even when the user exported them:
 // nothing distinguishes the two, and a persistent server would keep them.
+// GIT_OPTIONAL_LOCKS goes for the same reason: tspace's own git commands set
+// it, and their hooks pass it on.
 // What git adds to run a hook's programs is dropped too; see withoutHookExecPath.
 func RepositoryEnv(env []string) []string {
 	out := make([]string, 0, len(env))
@@ -75,6 +77,7 @@ func RepositoryEnvVars() []string {
 		"GIT_NO_REPLACE_OBJECTS", "GIT_REPLACE_REF_BASE", "GIT_PREFIX",
 		"GIT_SHALLOW_FILE", "GIT_COMMON_DIR", "GIT_EDITOR", "GIT_SEQUENCE_EDITOR",
 		"GIT_QUARANTINE_PATH", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_AUTHOR_DATE",
+		"GIT_OPTIONAL_LOCKS",
 	}
 }
 
