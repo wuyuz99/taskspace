@@ -225,14 +225,23 @@ func (s *Service) Import(ctx context.Context, o ImportOptions) (*ImportResult, e
 
 // claimed refuses a worktree that is one of tasks' repositories.
 func claimed(tasks []*task.Task, top string) error {
-	for _, owner := range tasks {
-		for _, repo := range owner.RepoNames() {
-			if wt := owner.Repos[repo].Worktree; wt != "" && fspath.Same(wt, top) {
-				return fmt.Errorf("%s is %s's %s; run tspace repo rm %s %s --keep-worktree before importing it", top, owner.Name, repo, owner.Name, repo)
+	if owner, repo := worktreeOwner(tasks, top); owner != "" {
+		return fmt.Errorf("%s is %s's %s; run tspace repo rm %s %s --keep-worktree before importing it", top, owner, repo, owner, repo)
+	}
+	return nil
+}
+
+// worktreeOwner names the task, and its repository, that records the worktree
+// at top, or "" if none of tasks does.
+func worktreeOwner(tasks []*task.Task, top string) (owner, repo string) {
+	for _, t := range tasks {
+		for _, name := range t.RepoNames() {
+			if wt := t.Repos[name].Worktree; wt != "" && fspath.Same(wt, top) {
+				return t.Name, name
 			}
 		}
 	}
-	return nil
+	return "", ""
 }
 
 // inspectImport finds the worktree at arg and refuses one that import cannot

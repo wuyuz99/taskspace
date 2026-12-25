@@ -105,6 +105,30 @@ func (g *Git) FindWorktree(ctx context.Context, repo, path string) (*Worktree, e
 	return nil, nil
 }
 
+// LinkedWorktree returns the linked worktree whose top is dir, and the path of
+// its repository's main checkout, or nil if dir is not one: a plain
+// directory, a clone of its own, or one whose repository is gone or no longer
+// lists it there.
+func (g *Git) LinkedWorktree(ctx context.Context, dir string) (main string, wt *Worktree, err error) {
+	// A linked worktree's .git is a file, which spares git the rest.
+	if info, err := os.Lstat(filepath.Join(dir, ".git")); err != nil || !info.Mode().IsRegular() {
+		return "", nil, nil
+	}
+	list, err := g.Worktrees(ctx, dir)
+	if tsexec.IsExit(err) {
+		return "", nil, nil
+	}
+	if err != nil {
+		return "", nil, err
+	}
+	for i := 1; i < len(list); i++ { // the first is the main checkout
+		if fspath.Same(list[i].Path, dir) {
+			return list[0].Path, &list[i], nil
+		}
+	}
+	return "", nil, nil
+}
+
 // FindWorktreeForBranch returns the worktree that has branch checked out.
 func (g *Git) FindWorktreeForBranch(ctx context.Context, repo, branch string) (*Worktree, error) {
 	list, err := g.Worktrees(ctx, repo)

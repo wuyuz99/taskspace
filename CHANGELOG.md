@@ -35,6 +35,10 @@ upgrade.
   don't switch its client, so an agent can run them. When no tab can be
   opened, the error ends with the `tspace attach TASK` line to run instead.
   See [opening a task for the person](docs/CODING_AGENTS.md#open-a-task-for-the-person).
+- `tspace clean TASK --rm --all-worktrees` also removes the worktrees in the
+  task's directory that it does not record, such as one made by hand, where
+  `--rm` alone keeps the record and names them (#234). They get clean's checks, and
+  their branches are kept. See [safe cleanup](docs/SAFETY.md).
 
 ### Changed
 

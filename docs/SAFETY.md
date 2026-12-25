@@ -43,3 +43,11 @@ as your clone last fetched it; `git fetch` first if the merge just happened.
 worktrees and keeps the record; `task rm` deletes the record and refuses while
 worktrees exist. `clean --rm` does both for a finished task, deleting the record
 only once every worktree is gone: safely, unless `--force` discarded their work.
+
+A worktree in the task's directory that the task does not record, made by hand
+or left by `repo rm --keep-worktree`, is not `clean`'s to remove: `clean --rm`
+removes the rest and keeps the record, naming what is left. Add
+`--all-worktrees` to remove those too. They get the same checks before
+anything is stopped or removed, `--force` overrides them the same way, and
+their branches are kept unless they are the task's own. Loose files, separate
+clones and worktrees whose repository is gone are never removed, and a worktree another task records refuses the whole command.
