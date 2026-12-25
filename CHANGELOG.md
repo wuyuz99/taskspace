@@ -74,6 +74,10 @@ upgrade.
 
 ### Fixed
 
+- After a `git switch` in a task's worktree, `repo update TASK REPO --branch
+  BRANCH` makes the branch it is on the task's branch, renaming nothing, and
+  `start`, which refuses a worktree on another branch, says so. Before,
+  `repo update` refused too, and only switching back got the task going.
 - The snapshot of what a session runs, and what tspace remembers of unsaved
   windows, are written atomically, so a crash during a write no longer makes
   `start --interrupted` bring back the whole task (#169).

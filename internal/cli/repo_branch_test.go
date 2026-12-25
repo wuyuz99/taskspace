@@ -290,3 +290,53 @@ func gitCmd(dir string, args ...string) *osexec.Cmd {
 	cmd.Dir = dir
 	return cmd
 }
+
+// After a git switch in the worktree, start says how to keep the branch, and
+// repo update --branch makes it the task's branch without renaming anything.
+func TestRepoUpdateAdoptsTheBranchTheWorktreeIsOn(t *testing.T) {
+	h := newHarness(t)
+	gitIdentity(t)
+	if err := h.exec(t, h.app.newTaskCmd(), "create", "PAY-1", "--repo", "backend="+h.repo); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.exec(t, h.app.newStartCmd(), "PAY-1", "--no-runtime"); err != nil {
+		t.Fatal(err)
+	}
+	r := h.load(t, "PAY-1").Repos["backend"]
+	gitIn(t, r.Worktree, "switch", "-q", "-c", "feature/x")
+	commitFile(t, r.Worktree, "x.txt", "x\n", "on feature/x")
+
+	err := h.exec(t, h.app.newStartCmd(), "PAY-1", "--no-runtime")
+	if err == nil || !strings.Contains(err.Error(), "tspace repo update PAY-1 backend --branch feature/x") {
+		t.Fatalf("start after a switch = %v, want it to name repo update", err)
+	}
+	// --rebase does not ride along: the branch it would move is not yet the task's.
+	gitIn(t, h.repo, "branch", "release", "main")
+	if err := h.exec(t, h.app.newRepoCmd(), "update", "PAY-1", "backend", "--branch", "feature/x", "--base", "release", "--rebase"); err == nil ||
+		!strings.Contains(err.Error(), "first, then rebase") {
+		t.Fatalf("adopt with --rebase = %v", err)
+	}
+	// Another branch than the one checked out is still a rename, and refused.
+	gitIn(t, h.repo, "branch", "other", "main")
+	if err := h.exec(t, h.app.newRepoCmd(), "update", "PAY-1", "backend", "--branch", "other"); err == nil ||
+		!strings.Contains(err.Error(), "--branch feature/x") {
+		t.Fatalf("rename while on another branch = %v", err)
+	}
+
+	if err := h.exec(t, h.app.newRepoCmd(), "update", "PAY-1", "backend", "--branch", "feature/x"); err != nil {
+		t.Fatal(err)
+	}
+	got := h.load(t, "PAY-1").Repos["backend"]
+	if got.Branch != "feature/x" || got.Base != r.Base {
+		t.Fatalf("recorded branch %q base %q, want feature/x and %q", got.Branch, got.Base, r.Base)
+	}
+	if gitIn(t, h.repo, "branch", "--list", "agent/PAY-1") == "" {
+		t.Fatal("adopting deleted or renamed the old branch")
+	}
+	if !strings.Contains(h.out.String(), "as checked out in its worktree") {
+		t.Fatalf("out: %s", h.out.String())
+	}
+	if err := h.exec(t, h.app.newStartCmd(), "PAY-1", "--no-runtime"); err != nil {
+		t.Fatalf("start after adopting: %v", err)
+	}
+}

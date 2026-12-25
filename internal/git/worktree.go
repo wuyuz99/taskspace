@@ -127,6 +127,14 @@ func (g *Git) Prune(ctx context.Context, repo string) error {
 	return nil
 }
 
+// WrongBranchError is EnsureWorktree's error for a worktree that is there
+// but on another branch, as after a git switch in it.
+type WrongBranchError struct{ Path, Have, Want string }
+
+func (e *WrongBranchError) Error() string {
+	return fmt.Sprintf("%s already exists as a worktree on branch %q, not %q; remove it or choose another branch", e.Path, e.Have, e.Want)
+}
+
 // EnsureResult describes what EnsureWorktree did.
 type EnsureResult struct {
 	Path    string
@@ -169,9 +177,7 @@ func (g *Git) EnsureWorktree(ctx context.Context, repo, path, branch, base strin
 	}
 	if existing != nil {
 		if existing.Branch != "" && existing.Branch != branch {
-			return out, fmt.Errorf(
-				"%s already exists as a worktree on branch %q, not %q; remove it or choose another branch",
-				path, existing.Branch, branch)
+			return out, &WrongBranchError{Path: path, Have: existing.Branch, Want: branch}
 		}
 		out.Base = "" // nothing was forked
 		return out, nil
