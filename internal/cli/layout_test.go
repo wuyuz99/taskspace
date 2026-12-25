@@ -159,10 +159,11 @@ func TestSecondRepoOpensRootWindowInRunningSession(t *testing.T) {
 	if tk.AgentRepo != "backend" || !tk.RootWindow {
 		t.Fatalf("layout: agent_repo=%q root_window=%v", tk.AgentRepo, tk.RootWindow)
 	}
-	if len(opened(rt)) != 1 || opened(rt)[0].Name != task.RootWindowName || len(opened(rt)[0].Command) != 0 {
-		t.Fatalf("opened %+v, want a root shell", opened(rt))
+	root, ok := startedWindow(rt, task.RootWindowName)
+	if !ok || len(root.Command) != 0 {
+		t.Fatalf("started %+v, want a root shell", started(rt))
 	}
-	if _, err := os.Stat(opened(rt)[0].Dir); err != nil {
+	if _, err := os.Stat(root.Dir); err != nil {
 		t.Fatalf("root window directory: %v", err)
 	}
 
@@ -214,7 +215,7 @@ func TestRootWindowThatCannotOpenIsLeftToStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	rt := sessionWith("PAY-1")
-	rt.Fail(runtimetest.OpOpenWindow, errors.New("needs a client"))
+	rt.Fail(runtimetest.OpStart, errors.New("needs a client"))
 	h.app.Runtime = rt
 	if err := h.exec(t, h.app.newRepoCmd(), "add", "PAY-1", other, "--name", "frontend"); err != nil {
 		t.Fatal(err)
@@ -759,5 +760,131 @@ func TestTaskUpdateMovesNoAgent(t *testing.T) {
 	}
 	if tk := h.load(t, "PAY-1"); tk.AgentRepo != "" || !tk.RootWindow {
 		t.Fatalf("agent_repo=%q root=%v", tk.AgentRepo, tk.RootWindow)
+	}
+}
+
+// repo add on a running task starts the repository, as start TASK REPO
+// would: the worktree it prints is there, and its window is open.
+func TestRepoAddToARunningTaskStartsIt(t *testing.T) {
+	h := newHarness(t)
+	other := mkRepo(t)
+	if err := h.exec(t, h.app.newTaskCmd(), "create", "PAY-1", "--repo", "backend="+h.repo); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.exec(t, h.app.newStartCmd(), "PAY-1"); err != nil {
+		t.Fatal(err)
+	}
+	rt := h.fake()
+	if err := h.exec(t, h.app.newRepoCmd(), "add", "PAY-1", other, "--name", "frontend"); err != nil {
+		t.Fatal(err)
+	}
+	r, _ := h.load(t, "PAY-1").Repo("frontend")
+	if _, err := os.Stat(r.Worktree); err != nil {
+		t.Fatalf("worktree not created: %v\n%s", err, h.out.String())
+	}
+	if _, ok := startedWindow(rt, "frontend"); !ok {
+		t.Fatalf("frontend's window not started: %+v", started(rt))
+	}
+	if strings.Contains(h.out.String(), "created when the task starts") {
+		t.Fatalf("output says the worktree waits for start:\n%s", h.out.String())
+	}
+	st, err := rt.State(context.Background(), rt.SessionName("PAY-1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := st.Pane(task.RootWindowName); !ok {
+		t.Fatalf("root window not opened: %+v", st.Panes)
+	}
+}
+
+// Without a session, repo add only records the repository, and says the
+// worktree it prints is made by start.
+func TestRepoAddToAStoppedTaskSaysStartCreatesTheWorktree(t *testing.T) {
+	h := newHarness(t)
+	if err := h.exec(t, h.app.newTaskCmd(), "create", "PAY-1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.exec(t, h.app.newRepoCmd(), "add", "PAY-1", h.repo, "--name", "backend"); err != nil {
+		t.Fatal(err)
+	}
+	r, _ := h.load(t, "PAY-1").Repo("backend")
+	if _, err := os.Stat(r.Worktree); err == nil {
+		t.Fatal("repo add created the worktree of a stopped task")
+	}
+	if !strings.Contains(h.out.String(), "worktree: "+r.Worktree+" (created when the task starts: tspace start PAY-1)") {
+		t.Fatalf("output:\n%s", h.out.String())
+	}
+	if len(started(h.fake())) != 0 {
+		t.Fatalf("started %+v", started(h.fake()))
+	}
+}
+
+// A repository repo add cannot start, here for a branch checked out in its
+// own clone, still leaves the running session the root window it now needs.
+func TestRepoAddThatCannotStartStillOpensTheRootWindow(t *testing.T) {
+	h := newHarness(t)
+	other := mkRepo(t)
+	if err := h.exec(t, h.app.newTaskCmd(), "create", "PAY-1", "--repo", "backend="+h.repo); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.exec(t, h.app.newStartCmd(), "PAY-1"); err != nil {
+		t.Fatal(err)
+	}
+	rt := h.fake()
+	if err := h.exec(t, h.app.newRepoCmd(), "add", "PAY-1", other+"@main", "--name", "frontend"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(h.errb.String(), "could not start frontend now") {
+		t.Fatalf("stderr: %s", h.errb.String())
+	}
+	st, err := rt.State(context.Background(), rt.SessionName("PAY-1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := st.Pane(task.RootWindowName); !ok {
+		t.Fatalf("root window not opened: %+v", st.Panes)
+	}
+	if _, ok := st.Pane("frontend"); ok {
+		t.Fatalf("frontend opened without a worktree: %+v", st.Panes)
+	}
+}
+
+// endsAfterFirstCheck is a session that ends once it has been seen running,
+// as one closed while repo add fetched.
+type endsAfterFirstCheck struct {
+	*runtimetest.Fake
+	checks int
+}
+
+func (e *endsAfterFirstCheck) HasSession(ctx context.Context, session string) (bool, error) {
+	e.checks++
+	if e.checks > 1 {
+		return false, nil
+	}
+	return e.Fake.HasSession(ctx, session)
+}
+
+// A session that ended while repo add ran is not started again with only
+// the new repository in it.
+func TestRepoAddDoesNotStartASessionThatEnded(t *testing.T) {
+	h := newHarness(t)
+	other := mkRepo(t)
+	if err := h.exec(t, h.app.newTaskCmd(), "create", "PAY-1", "--repo", "backend="+h.repo); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.exec(t, h.app.newStartCmd(), "PAY-1"); err != nil {
+		t.Fatal(err)
+	}
+	fake := h.fake()
+	fake.ForgetCalls()
+	h.app.Runtime = &endsAfterFirstCheck{Fake: fake}
+	if err := h.exec(t, h.app.newRepoCmd(), "add", "PAY-1", other, "--name", "frontend"); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(h.errb.String(), "no longer running") {
+		t.Fatalf("stderr: %s", h.errb.String())
+	}
+	if len(started(fake)) != 0 {
+		t.Fatalf("started %+v", started(fake))
 	}
 }

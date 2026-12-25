@@ -160,7 +160,10 @@ func (a *App) newRepoAddCmd() *cobra.Command {
 			"repository:\n\n" +
 			"  tspace repo add PAY-142 schema --ref\n" +
 			"  tspace repo add PAY-142 shared:origin/v2 --ref\n\n" +
-			"Nothing else is created on disk here — `tspace start` makes the worktrees.",
+			"While the task's session is running, add starts the repository as\n" +
+			"`tspace start TASK REPO` would: it creates the worktree, runs\n" +
+			"--post-create and opens the window. Otherwise nothing is created on disk:\n" +
+			"the next `tspace start` makes the worktree.",
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if err := resume.validate(cmd); err != nil {

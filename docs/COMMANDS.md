@@ -34,7 +34,7 @@ require explicit task names.
 | `tspace task handoff NAME [TEXT / --file F / --edit / --clear]` | Show or replace the task's handoff |
 | `tspace task rename OLD NEW [--branches]` | Rename a stopped task, moving worktrees and notes; optionally rename unpublished default branches. Directory-based agent conversations stay at the old paths unless carried (`config carry-conversations`). Dash: `N` |
 | `tspace task rm NAME [--force]` | Delete the record; refuses while worktrees exist unless `--force` |
-| `tspace repo add TASK REPO [--name --branch --base --agent --post-create]` | Attach a repository, by registered name or path |
+| `tspace repo add TASK REPO [--name --branch --base --agent --post-create]` | Attach a repository, by registered name or path; in a running task, also create its worktree and open its window |
 | `tspace repo add TASK REPO[:BASE] --ref [--name]` | Attach a reference: a repository the task only reads, checked out at its base, detached and read-only, with no branch or window |
 | `tspace repo rm TASK REPO [--force \| --keep-worktree]` | Clean the repository's worktree and windows safely, then detach it; `--force` discards work clean would refuse to lose; `--keep-worktree` only forgets it |
 | `tspace repo update TASK REPO [--agent CMD / --shell] [--post-create SH] [--branch NAME] [--base REF [--rebase]]` | Update a repository's agent, setup, branch or base. For a reference, `--base` fetches and moves it there, the same base bringing it up to date, and `--branch` makes it a working repository on a new branch |

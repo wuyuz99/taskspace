@@ -64,6 +64,11 @@ upgrade.
   only `stop` then `open` got out of it. That leftover is now replaced.
 - `attach` without a terminal no longer adds "the session is up" to the error
   for a session that isn't running.
+- `repo add` on a running task starts the repository, as `start TASK REPO`
+  would: its worktree is created and its window opened. It printed a
+  worktree path that did not exist until the next `start`, while opening only
+  the root window. On a stopped task, the path is marked as created when the
+  task starts.
 
 ## v0.4.0 — 2026-11-07
 
