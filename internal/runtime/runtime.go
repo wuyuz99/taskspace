@@ -189,10 +189,19 @@ func attachTerminal(ctx context.Context, argv []string) error {
 	return cmd.Run()
 }
 
-// missingSession is Attach's error for a session that isn't there.
-func missingSession(multiplexer, session string) error {
-	return fmt.Errorf("no %s session %q; run tspace start first", multiplexer, session)
+// ErrNoSession is what Attach's error for a session that isn't there
+// matches, with errors.Is.
+var ErrNoSession = errors.New("no such session")
+
+// MissingSession is Attach's error for a session that isn't there.
+func MissingSession(multiplexer, session string) error {
+	return noSessionError(fmt.Sprintf("no %s session %q; run tspace start first", multiplexer, session))
 }
+
+type noSessionError string
+
+func (e noSessionError) Error() string        { return string(e) }
+func (e noSessionError) Is(target error) bool { return target == ErrNoSession }
 
 // checkOpen refuses to open w unless its session exists and has no window of
 // that name. Multiplexers allow duplicate names, and every later lookup is by

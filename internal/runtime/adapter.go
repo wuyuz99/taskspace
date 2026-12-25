@@ -223,7 +223,7 @@ func (a *Adapter) Attach(ctx context.Context, session string) error {
 		return err
 	}
 	if !exists {
-		return missingSession(a.name, session)
+		return MissingSession(a.name, session)
 	}
 	if err := attachTerminal(ctx, append(append([]string(nil), a.argv...), "attach", session)); err != nil {
 		return fmt.Errorf("attach to %s: %w", session, err)

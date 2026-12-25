@@ -256,7 +256,18 @@ new-session)
 	mkdir -p "$sd"
 	date +%s >"$sd/.new"
 	ensure_server
-	[ -z "$(ws_id "$session")" ] || die "session $session exists"
+	w=$(ws_id "$session")
+	if [ -n "$w" ]; then
+		# A server that stopped (a reboot, a crash) comes back with its old
+		# workspaces but none of their commands: state called the session
+		# missing while the server was down, and attach refused it. That
+		# leftover is replaced; one with a window still running is not.
+		for t in $(h tab list --workspace "$w" | jq -r '.result.tabs[].label'); do
+			! alive "$t" || die "session $session exists"
+		done
+		h workspace close "$w" >/dev/null
+		rm -f "$sd"/*.pid "$sd"/*.pane "$sd"/*.run
+	fi
 	# .new stays until it is stale: a state call may have looked for the
 	# workspace just before it was created.
 	out=$(h workspace create --label "$session" --cwd "${dir:-$PWD}" --no-focus)

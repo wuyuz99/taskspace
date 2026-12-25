@@ -2,12 +2,14 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"strings"
 
 	"github.com/mattn/go-isatty"
+	"github.com/wuyuz99/taskspace/internal/runtime"
 	"github.com/wuyuz99/taskspace/internal/workspace"
 )
 
@@ -73,6 +75,10 @@ func isTerminal(w io.Writer) bool {
 func attachFailed(err error, taskName string) error {
 	// Not isTerminal: /dev/null is a character device too.
 	if err == nil || isatty.IsTerminal(os.Stdin.Fd()) {
+		return err
+	}
+	if errors.Is(err, runtime.ErrNoSession) {
+		// Not up, so the script line would only show it stopped.
 		return err
 	}
 	return fmt.Errorf("%w\nattaching needs a terminal; the session is up, so from a script use: tspace status %s", err, taskName)
