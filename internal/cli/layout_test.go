@@ -159,10 +159,11 @@ func TestSecondRepoOpensRootWindowInRunningSession(t *testing.T) {
 	if tk.AgentRepo != "backend" || !tk.RootWindow {
 		t.Fatalf("layout: agent_repo=%q root_window=%v", tk.AgentRepo, tk.RootWindow)
 	}
-	if len(opened(rt)) != 1 || opened(rt)[0].Name != task.RootWindowName || len(opened(rt)[0].Command) != 0 {
-		t.Fatalf("opened %+v, want a root shell", opened(rt))
+	root, ok := startedWindow(rt, task.RootWindowName)
+	if !ok || len(root.Command) != 0 {
+		t.Fatalf("started %+v, want a root shell", started(rt))
 	}
-	if _, err := os.Stat(opened(rt)[0].Dir); err != nil {
+	if _, err := os.Stat(root.Dir); err != nil {
 		t.Fatalf("root window directory: %v", err)
 	}
 
@@ -214,7 +215,7 @@ func TestRootWindowThatCannotOpenIsLeftToStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	rt := sessionWith("PAY-1")
-	rt.Fail(runtimetest.OpOpenWindow, errors.New("needs a client"))
+	rt.Fail(runtimetest.OpStart, errors.New("needs a client"))
 	h.app.Runtime = rt
 	if err := h.exec(t, h.app.newRepoCmd(), "add", "PAY-1", other, "--name", "frontend"); err != nil {
 		t.Fatal(err)
