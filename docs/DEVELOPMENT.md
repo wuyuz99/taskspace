@@ -36,6 +36,20 @@ GOOS=linux GOARCH=amd64 go build -o tspace-linux ./cmd/tspace
 # then run scripts/e2e.sh against tspace-linux inside WSL
 ```
 
+Run the test suite inside WSL too, with Go, tmux and (for their tests) zellij,
+herdr and jq installed there; `go test` on Windows fails tests that compare
+paths. A worktree created from Windows records a Windows path in its `.git`
+file, so git cannot read it from WSL: build with `-buildvcs=false`, and run the
+tests from a copy without `.git`, since the tests that run git in the current
+directory fail otherwise. Commit from Windows.
+
+```bash
+rm -rf /tmp/tspace-test && mkdir /tmp/tspace-test
+tar --exclude=.git -cf - . | tar -xf - -C /tmp/tspace-test
+cd /tmp/tspace-test && go test -buildvcs=false ./...
+python3 scripts/check-tmux-navigation.py   # the Ctrl-b W picker, in a terminal
+```
+
 ## Releasing
 
 Releases are cut from `main`:

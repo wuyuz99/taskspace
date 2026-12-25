@@ -7,6 +7,10 @@ upgrade.
 
 ### Added
 
+- **Ctrl-b W picks any task's window** on tmux: a tree of every task's
+  windows, by task, leaving out your other sessions. It never replaces a key
+  you bound; `@tspace_picker_key` picks another key or `none`. See [task
+  window navigation](docs/TMUX_NAVIGATION.md).
 - Reference repositories: `tspace repo add TASK REPO --ref`, `task create
   --ref` and a pick in dash's create form add a repository the task only
   reads (#95). It is checked out at its base, detached, with its files

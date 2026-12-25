@@ -31,6 +31,7 @@ switching; `tspace config multiplexer` names any that are still up.
 | `tspace restart` | respawns the pane | reruns the held pane in place |
 | `tspace attach` from inside | switches the client | switches the session |
 | detach | prefix, then `d` | `Ctrl-o`, then `d` |
+| [any task's window](TMUX_NAVIGATION.md) | prefix, then `W` | `tspace dash` |
 | task's name and title | status line, while `status-left` is tmux's own | terminal tab only |
 
 A task's windows are named after its repositories, so every task has an `api`
