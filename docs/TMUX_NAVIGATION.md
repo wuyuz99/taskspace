@@ -27,6 +27,9 @@ set -g @tspace_picker_key T      # Ctrl-b T instead
 set -g @tspace_picker_key none   # no binding
 ```
 
+tspace never replaces a binding, tmux's own defaults included: newer tmux binds
+T (pane title), so `unbind-key T` first if you choose it.
+
 If you added the per-task picker that earlier versions of this page suggested,
 it keeps Ctrl-b W. Remove it from your configuration and unbind it
 (`tmux unbind-key W`) to get the picker of all tasks, or set
