@@ -30,7 +30,7 @@ const pickerFormat = "#{?pane_format,#{pane_current_command},#{?window_format,#{
 // over every task's windows. Its formats are evaluated by tree mode for each
 // row, so they pass through bind-key unexpanded. Bindings belong to the server
 // and end with it, so this runs at each start and attach; once bound, it costs
-// one tmux call. A key the user bound is left alone, and any failure is
+// two tmux reads. A key the user bound is left alone, and any failure is
 // ignored: a missing shortcut must never stop a task.
 func (t *Tmux) ensurePicker(ctx context.Context) {
 	res, err := t.tmux(ctx, "show-options", "-gq", pickerKeyOption, ";", "show-options", "-gq", pickerBoundOption)
@@ -50,12 +50,17 @@ func (t *Tmux) ensurePicker(ctx context.Context) {
 	case "none":
 		want = ""
 	}
-	if bound == want {
-		return
-	}
 	if bound != "" {
-		if _, err := t.tmux(ctx, "unbind-key", "-T", "prefix", bound); err != nil {
+		// The marker only says what tspace bound: the user may have rebound
+		// or unbound that key since, and then it is theirs.
+		res, err := t.tmux(ctx, "list-keys", "-T", "prefix", bound)
+		switch ours := err == nil && strings.Contains(res.Stdout, pickerFilter); {
+		case ours && bound == want:
 			return
+		case ours:
+			if _, err := t.tmux(ctx, "unbind-key", "-T", "prefix", bound); err != nil {
+				return
+			}
 		}
 		_, _ = t.tmux(ctx, "set-option", "-gu", pickerBoundOption)
 	}
