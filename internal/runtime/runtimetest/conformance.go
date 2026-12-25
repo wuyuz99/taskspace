@@ -231,7 +231,13 @@ func Conformance(t *testing.T, target func(t *testing.T) Target) {
 			if c.skip != nil && c.skip(tg) {
 				t.Skip("not for this multiplexer")
 			}
-			c.run(t, tg, tg.Session(t), t.TempDir())
+			s := tg.Session(t)
+			// Each case ends its session, rather than leaving it to the end:
+			// windows running `sleep 60` hold a pseudo-terminal each, and
+			// a dozen such sessions at once ran macOS CI out of them while
+			// other packages' tests held theirs (#186).
+			t.Cleanup(func() { _ = tg.Runtime.Stop(ctx, s) })
+			c.run(t, tg, s, t.TempDir())
 		})
 	}
 }
