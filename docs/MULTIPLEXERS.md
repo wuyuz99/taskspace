@@ -43,6 +43,12 @@ default. If you have a `status-left` of your own, tspace leaves it alone; put
 `#{@tspace_label}` in it where you want the label. zellij has nowhere to show
 it, so there the terminal tab's title carries it.
 
+Inside tmux, tspace uses the server your client is on, so `tmux -L work` keeps
+its tasks on the `work` server. Outside tmux it uses tmux's default server, or
+the one whose socket `TSPACE_TMUX_SOCKET` names, as `tmux -S` does. A tab that
+dash's `t` or `--new-tab` opens gets that variable set to the server you were
+on.
+
 zellij cannot add a tab to a session that no client is attached to. The tab
 gets no size and is dropped when a client attaches, while its process keeps
 running. So tspace creates a zellij session from a single layout holding every

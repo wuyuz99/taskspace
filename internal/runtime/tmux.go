@@ -32,7 +32,41 @@ func NewTmux(r tsexec.Runner) *Tmux {
 }
 
 func (t *Tmux) tmux(ctx context.Context, args ...string) (tsexec.Result, error) {
-	return t.run.Run(tsexec.WithoutRepositoryEnv(ctx), "", append([]string{"tmux"}, args...)...)
+	return t.run.Run(tsexec.WithoutRepositoryEnv(ctx), "", tmuxArgv(args...)...)
+}
+
+// EnvTmuxSocket names the socket of the tmux server tspace uses, as tmux -S
+// does. Without it tmux chooses: inside tmux, $TMUX's server, else the
+// default one. A new tab runs outside tmux, so tspace sets it there from
+// $TMUX (see TmuxSocket), for the tab to reach the same server.
+const EnvTmuxSocket = "TSPACE_TMUX_SOCKET"
+
+// tmuxArgv is the tmux command line for args, on $TSPACE_TMUX_SOCKET's
+// server when it is set.
+func tmuxArgv(args ...string) []string {
+	argv := []string{"tmux"}
+	if socket := os.Getenv(EnvTmuxSocket); socket != "" {
+		argv = append(argv, "-S", socket)
+	}
+	return append(argv, args...)
+}
+
+// TmuxSocket is the socket of the tmux server tspace uses with environ, for
+// a process outside tmux to use the same one: $TSPACE_TMUX_SOCKET, else the
+// socket in $TMUX, else "" for tmux's default.
+func TmuxSocket(environ []string) string {
+	var inside string
+	for _, kv := range environ {
+		if v, ok := strings.CutPrefix(kv, EnvTmuxSocket+"="); ok && v != "" {
+			return v
+		}
+		if v, ok := strings.CutPrefix(kv, "TMUX="); ok {
+			// $TMUX is the socket's path, the server's pid and the session's
+			// index, separated by commas.
+			inside, _, _ = strings.Cut(v, ",")
+		}
+	}
+	return inside
 }
 
 // Available implements Runtime.
@@ -360,9 +394,9 @@ func (t *Tmux) Attach(ctx context.Context, session string) error {
 		return missingSession("tmux", session)
 	}
 	t.ensurePicker(ctx)
-	argv := []string{"tmux", "attach-session", "-t", target(session)}
+	argv := tmuxArgv("attach-session", "-t", target(session))
 	if os.Getenv("TMUX") != "" {
-		argv = []string{"tmux", "switch-client", "-t", target(session)}
+		argv = tmuxArgv("switch-client", "-t", target(session))
 	}
 	if err := attachTerminal(ctx, argv); err != nil {
 		return fmt.Errorf("attach to %s: %w", session, err)

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	tsexec "github.com/wuyuz99/taskspace/internal/exec"
+	"github.com/wuyuz99/taskspace/internal/runtime"
 	"github.com/wuyuz99/taskspace/internal/task"
 )
 
@@ -46,7 +47,30 @@ func (a *App) newTabTerminal() ([]string, error) {
 
 // multiplexerEnv is the environment that chooses which multiplexer, and
 // which of its servers, tspace uses.
-var multiplexerEnv = []string{"TSPACE_MULTIPLEXER", "TMUX_TMPDIR", "ZELLIJ_SOCKET_DIR", "HERDR_SESSION"}
+var multiplexerEnv = []string{"TSPACE_MULTIPLEXER", "TMUX_TMPDIR", runtime.EnvTmuxSocket, "ZELLIJ_SOCKET_DIR", "HERDR_SESSION"}
+
+// multiplexerVars is environ's multiplexerEnv, as NAME=value, for a process
+// outside this multiplexer client to use the same servers. Inside tmux, the
+// server is $TMUX's, which such a process would not have, so it gets that
+// server's socket as $TSPACE_TMUX_SOCKET.
+func multiplexerVars(environ []string) []string {
+	var vars []string
+	for _, name := range multiplexerEnv {
+		if name == runtime.EnvTmuxSocket {
+			if socket := runtime.TmuxSocket(environ); socket != "" {
+				vars = append(vars, name+"="+socket)
+			}
+			continue
+		}
+		for _, kv := range environ {
+			if strings.HasPrefix(kv, name+"=") {
+				vars = append(vars, kv)
+				break
+			}
+		}
+	}
+	return vars
+}
 
 // openInNewTab attaches to the task's session in a new tab of the user's
 // terminal, with the command from `tspace config terminal`.
@@ -63,11 +87,7 @@ func (a *App) openInNewTab(ctx context.Context, taskName string) error {
 	// single-instance terminals launch tabs from their existing server, which
 	// may have a different environment.
 	command := []string{"env", task.EnvRoot + "=" + a.Store.Root()}
-	for _, name := range multiplexerEnv {
-		if v, ok := os.LookupEnv(name); ok {
-			command = append(command, name+"="+v)
-		}
-	}
+	command = append(command, multiplexerVars(os.Environ())...)
 	command = append(command, self)
 	if a.noTitle {
 		command = append(command, "--no-title")
@@ -192,13 +212,16 @@ func removeStaleLaunchLogs() {
 // newTabEnv is the environment a new tab or editor is opened with: tspace's,
 // without what says where tspace itself runs, which would make a tspace run
 // in it switch this multiplexer client, or report for this task window. The
-// variables naming a multiplexer server, as HERDR_SESSION does, are kept: the
-// tab's tspace must reach the same sessions. TSPACE_ROOT is the state dash
+// variables naming a multiplexer server are kept, as multiplexerVars has them:
+// the tab's tspace must reach the same sessions. TSPACE_ROOT is the state dash
 // shows, for terminals whose new tabs inherit the environment.
 func newTabEnv(environ []string, root string) []string {
 	drop := []string{"TMUX=", "TMUX_PANE=", "ZELLIJ=", "ZELLIJ_SESSION_NAME=", "ZELLIJ_PANE_ID=",
 		"HERDR_ENV=", "HERDR_WORKSPACE_ID=", "HERDR_TAB_ID=", "HERDR_PANE_ID=",
 		envTask + "=", envWindow + "=", task.EnvLocked + "=", task.EnvRoot + "="}
+	for _, name := range multiplexerEnv {
+		drop = append(drop, name+"=")
+	}
 	var env []string
 	for _, kv := range tsexec.RepositoryEnv(environ) {
 		keep := true
@@ -211,6 +234,7 @@ func newTabEnv(environ []string, root string) []string {
 			env = append(env, kv)
 		}
 	}
+	env = append(env, multiplexerVars(environ)...)
 	return append(env, task.EnvRoot+"="+root)
 }
 

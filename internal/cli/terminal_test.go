@@ -181,12 +181,18 @@ func TestOpenInNewTab(t *testing.T) {
 	// What chooses the multiplexer's server goes with the command, for
 	// terminals that open tabs from a server with its own environment.
 	t.Setenv("HERDR_SESSION", "work")
+	// Inside tmux -L work, the tab, outside tmux, must reach that server.
+	t.Setenv("TMUX", "/tmp/tmux-1/work,42,0")
+	t.Setenv("TSPACE_TMUX_SOCKET", "")
 	if err := h.app.openInNewTab(t.Context(), "PAY-1"); err != nil {
 		t.Fatal(err)
 	}
 	env := readShellEnv(t, out)
 	if !strings.Contains(env["ARGS"], "HERDR_SESSION=work") {
 		t.Errorf("the command lost HERDR_SESSION: %q", env["ARGS"])
+	}
+	if !strings.Contains(env["ARGS"], "TSPACE_TMUX_SOCKET=/tmp/tmux-1/work ") || env["TSPACE_TMUX_SOCKET"] != "/tmp/tmux-1/work" {
+		t.Errorf("the tab lost the tmux server: %q, %q", env["ARGS"], env["TSPACE_TMUX_SOCKET"])
 	}
 	if !fspath.Same(env["TSPACE_ROOT"], h.app.Store.Root()) {
 		t.Errorf("the tab's TSPACE_ROOT = %q", env["TSPACE_ROOT"])
@@ -207,8 +213,9 @@ func TestOpenInNewTab(t *testing.T) {
 func TestNewTabEnv(t *testing.T) {
 	env := newTabEnv([]string{"TMUX=/tmp/x,1,0", "ZELLIJ=0", "TSPACE_TASK=PAY-1", "TSPACE_WINDOW=_root", "TSPACE_ROOT=/old", "GIT_DIR=/wrong", "GIT_WORK_TREE=/wrong", "GIT_CONFIG_COUNT=1", "HOME=/h",
 		"HERDR_ENV=1", "HERDR_WORKSPACE_ID=w1", "HERDR_TAB_ID=t1", "HERDR_PANE_ID=p1", "HERDR_SESSION=work"}, "/state")
-	// HERDR_SESSION names the server, which the tab must reach too.
-	if !slices.Equal(env, []string{"HOME=/h", "HERDR_SESSION=work", "TSPACE_ROOT=/state"}) {
+	// HERDR_SESSION names the server, which the tab must reach too, and so
+	// does $TMUX's socket, which goes as TSPACE_TMUX_SOCKET (#218).
+	if !slices.Equal(env, []string{"HOME=/h", "TSPACE_TMUX_SOCKET=/tmp/x", "HERDR_SESSION=work", "TSPACE_ROOT=/state"}) {
 		t.Fatalf("env %q", env)
 	}
 }
