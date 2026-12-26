@@ -144,6 +144,7 @@ func (r dashRow) label() string {
 // dashTask is what the detail pane shows about a row's task.
 type dashTask struct {
 	Title   string
+	Kind    string
 	Ticket  string
 	Handoff task.Note
 	Rollup  status.Rollup
@@ -182,7 +183,7 @@ func (a *App) dashLoad(ctx context.Context) dashData {
 	byName := make(map[string]*task.Task, len(tasks))
 	for _, t := range tasks {
 		byName[t.Name] = t
-		info := dashTask{Title: t.Title, Ticket: t.Ticket}
+		info := dashTask{Title: t.Title, Kind: t.Kind, Ticket: t.Ticket}
 		// Read, never upgraded: a refresh every two seconds must not rewrite
 		// notes or records. Only the session snapshot follows what it sees.
 		if _, n, err := a.Store.Notes(t); err == nil {
@@ -203,7 +204,13 @@ func (a *App) dashLoad(ctx context.Context) dashData {
 	agg := a.aggregator()
 	agg.Observer = observer
 	before := len(d.Warn)
-	for _, ts := range agg.All(ctx, tasks) {
+	results := agg.All(ctx, tasks)
+	// Tasks of a kind are together, kinds in order and those without one
+	// last; by name within each.
+	slices.SortStableFunc(results, func(x, y status.TaskStatus) int {
+		return task.CompareKind(byName[x.Task].Kind, byName[y.Task].Kind)
+	})
+	for _, ts := range results {
 		info := d.Tasks[ts.Task]
 		info.Rollup = ts.Rollup()
 		d.Tasks[ts.Task] = info
@@ -342,6 +349,7 @@ func (m dashModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case dashDataMsg:
 		// The cursor follows its row, not its position: tasks come and go.
 		prev, had := m.selected()
+		before := m.data.Rows
 		m.data, m.loaded, m.loading = dashData(msg), true, false
 		m.windows = append([]dashRow(nil), m.data.Rows...)
 		m.data.Rows = collapseDashRows(m.windows, m.expanded)
@@ -351,16 +359,20 @@ func (m dashModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if m.gone != "" && !present(m.gone) && had && prev.Task == m.gone {
 			// A task just deleted leaves the cursor on the first row of the
-			// one after it, or of the last; rows are sorted by task name.
-			for i, r := range m.data.Rows {
-				if i == 0 || r.Task != m.data.Rows[i-1].Task {
-					m.cursor = i
-				}
-				if r.Task > prev.Task {
+			// one that came after it and is still there, or of the last.
+			first := func(name string) int {
+				return slices.IndexFunc(m.data.Rows, func(r dashRow) bool { return r.Task == name })
+			}
+			next := -1
+			for _, r := range before[m.cursor:] {
+				if next = first(r.Task); next >= 0 {
 					break
 				}
 			}
-			had = false
+			if n := len(m.data.Rows); next < 0 && n > 0 {
+				next = first(m.data.Rows[n-1].Task)
+			}
+			m.cursor, had = next, false
 		}
 		if m.gone != "" && !present(m.gone) {
 			m.gone = ""
@@ -1078,7 +1090,8 @@ func (m dashModel) table(b *strings.Builder, now time.Time, shrink int) {
 		if row[0] == "" {
 			continue
 		}
-		title := oneLine(m.data.Tasks[row[0]].Title)
+		info := m.data.Tasks[row[0]]
+		title := withKind(info.Kind, oneLine(info.Title))
 		if title != "" && spare > 3 {
 			row[0] += "  " + ansi.Truncate(title, spare-2, "…")
 		}
@@ -1155,6 +1168,14 @@ func reportLines(row dashRow, now time.Time) []string {
 	return out
 }
 
+// withKind puts a task's kind, if it has one, in brackets before s.
+func withKind(kind, s string) string {
+	if kind = oneLine(kind); kind != "" {
+		s = strings.TrimSpace("[" + kind + "] " + s)
+	}
+	return s
+}
+
 // detail describes the selected row: where it is, what its agent said, and
 // where the task stands.
 func (m dashModel) detail(b *strings.Builder, now time.Time) {
@@ -1168,7 +1189,7 @@ func (m dashModel) detail(b *strings.Builder, now time.Time) {
 		title += "  " + row.Branch
 	}
 	b.WriteString("\n" + dashBold.Render(title) + "\n")
-	if s := strings.TrimSpace(oneLine(info.Ticket) + "  " + oneLine(info.Title)); s != "" {
+	if s := withKind(info.Kind, strings.TrimSpace(oneLine(info.Ticket)+"  "+oneLine(info.Title))); s != "" {
 		b.WriteString("  " + s + "\n")
 	}
 	if row.Dir != "" {

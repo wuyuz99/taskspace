@@ -39,6 +39,11 @@ upgrade.
   task's directory that it does not record, such as one made by hand, where
   `--rm` alone keeps the record and names them (#234). They get clean's checks, and
   their branches are kept. See [safe cleanup](docs/SAFETY.md).
+- A task can have a kind, free text such as `review` or `investigation`, set
+  with `task create --kind` and `task update --kind` (#144). `task list` shows
+  it and `--kind` lists one kind; `task show` and `status --json` include it,
+  and dash keeps tasks of a kind together. A task with a kind is written as
+  record version 4, as one with a reference is.
 
 ### Changed
 
