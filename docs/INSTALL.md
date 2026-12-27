@@ -21,7 +21,7 @@ Run the same commands again to upgrade. No Go toolchain is needed.
 Each archive holds the binary, the license, the changelog and the docs.
 `checksums.txt` on the [releases page](https://github.com/wuyuz99/taskspace/releases)
 lists each archive's SHA-256. Each archive also has a versioned name, such as
-`tspace_v0.3.0_linux_amd64.tar.gz`, for installing a specific release from that
+`tspace_v0.5.0_linux_amd64.tar.gz`, for installing a specific release from that
 page.
 
 ## With Go

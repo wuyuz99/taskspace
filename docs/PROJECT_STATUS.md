@@ -81,6 +81,11 @@ dash, not only in the CLI.
   registering a repository and creating a first task. Running tspace on a
   remote machine over SSH, where the code and the agents are, is documented as
   a workflow.
+- **0.5 — More to work with.** Released in v0.5.0. A task can hold reference
+  repositories ([#95](https://github.com/wuyuz99/taskspace/issues/95)): ones it
+  needs only to read, checked out on their base with no task branch and made
+  read-only. Tasks can have a kind, an agent can open a task in a new terminal
+  tab, and herdr joins tmux and zellij through an adapter.
 - **1.0** — all of that holds up on real work: several tasks across the usual
   repositories, at least two of them running at once, through agent exits and
   restarts, interrupted setup, a computer restart, and cleanup that has to
@@ -100,12 +105,6 @@ follows it there:
 These come as an opt-in integration named after its forge, such as GitHub, on
 top of a neutral interface, the way `config hooks claude` sits on top of
 `tspace signal`.
-
-**Reference repositories**
-([#95](https://github.com/wuyuz99/taskspace/issues/95)), built for the next
-release: a repository the task needs only to read, checked out on its base
-with no task branch and made read-only, so an agent can see it and cannot
-change it.
 
 ### Later
 
