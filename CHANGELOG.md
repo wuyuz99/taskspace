@@ -3,7 +3,13 @@
 What changed in each release of tspace; see [Installation](docs/INSTALL.md) to
 upgrade.
 
-## Unreleased
+## v0.5.0 — 2026-12-26
+
+**Before upgrading:** once a task has a reference repository or a kind, tspace
+0.4 and older refuse it, so going back to them loses access to that task until
+you upgrade again. Its record is left untouched, and tasks with neither still
+open in 0.4. `tspace config agent-status` is gone; use `tspace config hooks
+claude` instead.
 
 ### Added
 
@@ -70,11 +76,6 @@ upgrade.
   `list` inspecting a worktree no longer refresh its index under
   `index.lock` and make a commit by you, lazygit or an agent at the same
   moment fail with `index.lock: File exists`.
-- With the herdr adapter, a task whose herdr server stopped without tspace,
-  as after a reboot, starts again. herdr brought back its old workspace, with
-  nothing running in it, when the server restarted, so `open` and `start`
-  failed with "session exists" while `attach` said there was no session, and
-  only `stop` then `open` got out of it. That leftover is now replaced.
 - `attach` without a terminal no longer adds "the session is up" to the error
   for a session that isn't running.
 - `repo add` on a running task starts the repository, as `start TASK REPO`

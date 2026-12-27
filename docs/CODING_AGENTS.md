@@ -110,19 +110,16 @@ terminal`](STATUS.md#dashboard). It is safe for an agent to run:
 - It doesn't wait for the tab. It returns once the terminal command has
   started, or after 2 seconds for a terminal command that keeps running, so it
   doesn't hang the agent's shell. A terminal command that fails at once is
-  reported as an error. The terminal command writes to a file, not to tspace,
-  and unless tspace runs in the foreground of a terminal it runs in a session
-  of its own, so it keeps running after tspace has returned and the agent's
-  shell has moved on.
+  reported as an error. Its later output is discarded, and unless tspace runs
+  in the foreground of a terminal it runs in a session of its own, so it keeps
+  running after tspace has returned and the agent's shell has moved on.
 - The tab gets its own client. Run from inside a task's window, it doesn't
   switch the session you're looking at, because the tab is opened without the
   variables that say which multiplexer pane it was run in (`TMUX`,
   `TMUX_PANE`, `ZELLIJ`, `ZELLIJ_SESSION_NAME`, `ZELLIJ_PANE_ID`, and herdr's
   `HERDR_ENV`, `HERDR_WORKSPACE_ID`, `HERDR_TAB_ID`, `HERDR_PANE_ID`) or which
   task window (`TSPACE_TASK`, `TSPACE_WINDOW`, `TSPACE_LOCKED`). Those naming
-  the server, such as `HERDR_SESSION`, are kept. With herdr, attaching focuses
-  the task's workspace on herdr's server, so the view you already have may
-  move to the task as well: which client a focus moves is up to herdr.
+  the server, such as `HERDR_SESSION`, are kept.
 - When the terminal command fails or the session can't be read, it exits
   non-zero and the error ends with the plain `tspace attach PAY-142` line, for
   the agent to hand to you. When no terminal is set, it does the same, except
@@ -139,6 +136,14 @@ distribution tspace is installed in, here `Ubuntu`, if it isn't your default:
 
 ```bash
 tspace config terminal wt.exe -w 0 new-tab -- wsl.exe -d Ubuntu --exec
+```
+
+A tab opened this way doesn't read your shell's profile. If the multiplexer is
+somewhere only your profile adds to `PATH`, such as `~/.local/bin`, go through
+a login shell:
+
+```bash
+tspace config terminal wt.exe -w 0 new-tab -- wsl.exe -d Ubuntu --exec bash -lc '{command}'
 ```
 
 Over SSH there is no terminal of yours on that machine to open a tab in; see

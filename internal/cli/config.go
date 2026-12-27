@@ -394,7 +394,7 @@ func (a *App) newConfigTerminalCmd() *cobra.Command {
 			"way and tspace knows none of them, so you tell it: the command is run with\n" +
 			"tspace's own command added at the end, or, if an argument holds {command},\n" +
 			"with the command as one shell string put there instead:\n\n" +
-			"  tspace config terminal wt.exe -w 0 new-tab --        # Windows Terminal\n" +
+			"  tspace config terminal wt.exe -w 0 new-tab -- wsl.exe --exec  # Windows Terminal into WSL\n" +
 			"  tspace config terminal wezterm cli spawn --\n" +
 			"  tspace config terminal kitty @ launch --type=tab\n" +
 			"  tspace config terminal gnome-terminal --tab --\n" +

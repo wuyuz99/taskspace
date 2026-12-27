@@ -130,10 +130,11 @@ back to an older tspace after a format change locks it out of the records
 written since rather than letting it damage them. A tspace from before versions
 reads today's records as it always did, since their fields are unchanged.
 
-A record is written in the oldest format that holds it: version 3 while a
-repository has an assumed base, otherwise version 2 while the task has saved
-windows, and version 1 otherwise. Older versions refuse the newer metadata
-instead of silently dropping the rebase protection.
+A record is written in the oldest format that holds it: version 4 while the
+task has a reference repository or a kind, which needs tspace v0.5 or later,
+otherwise version 3 while a repository has an assumed base, version 2 while the
+task has saved windows, and version 1 otherwise. Older versions refuse the
+newer metadata instead of silently dropping it, such as the rebase protection.
 
 `config.json`, project recipes and signals have no version: they only gain
 optional fields, which older and newer tspace alike ignore or leave empty.

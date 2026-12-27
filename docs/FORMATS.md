@@ -47,8 +47,8 @@ refused too; change it once with tspace v0.3 to bring it up to date.
 A record is written in the oldest format that holds everything in it. A field
 an older tspace would drop on saving gets a new version, which that older
 tspace then refuses. Version 2 adds saved windows, version 3 guessed bases and
-version 4 reference repositories and a `kind`, so a task with either needs a
-tspace from after 0.4.
+version 4 reference repositories and a `kind`, so a task with either needs
+tspace v0.5 or later.
 
 The record and the notes beside it in `.context` are for tspace to read and
 write. Edit a record by hand at your own risk; the notes are yours.
